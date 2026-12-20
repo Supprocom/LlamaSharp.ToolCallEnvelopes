@@ -4,7 +4,7 @@
     <PackageId>Supprocom.LlamaSharp.ToolCallEnvelopes</PackageId>
     <AssemblyName>LlamaSharp.ToolCallEnvelopes</AssemblyName>
     <RootNamespace>LlamaSharp.ToolCallEnvelopes</RootNamespace>
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
     <Authors>mkn8rn</Authors>
     <Title>LlamaSharp Tool Call Envelopes</Title>
     <PackageLicenseFile>PACKAGE-LICENSE.txt</PackageLicenseFile>
@@ -12,7 +12,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
     <PackageReleaseNotes>Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 3.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
-Security support until November 2031</PackageReleaseNotes>
+Security support until December 2031</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
