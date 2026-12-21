@@ -142,6 +142,16 @@ public sealed partial class ToolDefinition
                 + "printable text before compiling the model-facing catalog.",
                 parameterName);
         }
+
+        var surrogateIndex = JsonStringUnicode.IndexOfUnpairedSurrogate(description);
+        if (surrogateIndex >= 0)
+        {
+            throw new ArgumentException(
+                "The tool description contains unpaired surrogate "
+                + $"U+{(int)description[surrogateIndex]:X4} at index {surrogateIndex}. Remove it "
+                + "or add its missing half so the description is valid Unicode text.",
+                parameterName);
+        }
     }
 
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_.-]{0,63}\\z", RegexOptions.CultureInvariant)]

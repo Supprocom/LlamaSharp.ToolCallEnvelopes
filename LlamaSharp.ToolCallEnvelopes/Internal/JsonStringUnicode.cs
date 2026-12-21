@@ -21,28 +21,34 @@ internal static class JsonStringUnicode
     // JsonDocument.Parse throws ArgumentException on an unpaired raw surrogate.
     internal static bool TryValidateResponse(string response, out string? problem)
     {
-        for (var index = 0; index < response.Length; index++)
+        var index = IndexOfUnpairedSurrogate(response);
+        problem = index < 0
+            ? null
+            : $"The response contains unpaired raw surrogate U+{(int)response[index]:X4} at index "
+              + $"{index}, so it is not valid Unicode text.";
+        return index < 0;
+    }
+
+    internal static int IndexOfUnpairedSurrogate(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
         {
-            var character = response[index];
+            var character = text[index];
             if (!char.IsSurrogate(character))
                 continue;
 
             if (char.IsHighSurrogate(character)
-                && index + 1 < response.Length
-                && char.IsLowSurrogate(response[index + 1]))
+                && index + 1 < text.Length
+                && char.IsLowSurrogate(text[index + 1]))
             {
                 index++;
                 continue;
             }
 
-            problem =
-                $"The response contains unpaired raw surrogate U+{(int)character:X4} at index "
-                + $"{index}, so it is not valid Unicode text.";
-            return false;
+            return index;
         }
 
-        problem = null;
-        return true;
+        return -1;
     }
 
     // The content of one JSON string token, without its quotes.

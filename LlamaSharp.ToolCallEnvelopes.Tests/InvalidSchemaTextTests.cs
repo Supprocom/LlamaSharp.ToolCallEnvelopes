@@ -84,6 +84,37 @@ public sealed class InvalidSchemaTextTests
             && diagnostic.JsonPointer == $"/properties/v/{keyword}");
     }
 
+    // Built in the body: attribute metadata cannot hold an unpaired surrogate.
+    [Test]
+    public void Create_RejectsADescriptionWithAnUnpairedSurrogate()
+    {
+        var schema = TestCatalog.Json(Closed("\"v\":{\"type\":\"string\"}"));
+
+        Action create = () => ToolDefinition.Create("t", "a\ud800", schema);
+
+        create.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("description");
+    }
+
+    [Test]
+    public void Parse_RejectsADescriptionWithAnUnpairedSurrogate()
+    {
+        var schema = Closed("\"v\":{\"type\":\"string\"}");
+
+        Action parse = () => ToolDefinition.Parse("t", "a\udc00", schema);
+
+        parse.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("description");
+    }
+
+    [Test]
+    public void Parse_AcceptsADescriptionWithASurrogatePair()
+    {
+        var schema = Closed("\"v\":{\"type\":\"string\"}");
+
+        var tool = ToolDefinition.Parse("t", "a\ud83d\ude00", schema);
+
+        tool.Description.Should().Be("a\ud83d\ude00");
+    }
+
     [Test]
     public void Create_RejectsASchemaThatIsNotUtf8()
     {
