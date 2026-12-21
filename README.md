@@ -102,3 +102,9 @@ Read [getting started](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes
 for the managed path, [manual control](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes/blob/main/docs/manual-control.md)
 for host-owned orchestration, and [the schema profile](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes/blob/main/docs/schema-profile.md)
 for the exact accepted JSON Schema subset.
+
+## Commercial license
+
+You can already use and fork everything for free under the AGPL-3.0.
+The Supprocom Commercial License: use every Supprocom .NET library in closed-source products, while your subscription is ongoing.
+Tiers, prices and checkout: https://supprocom.mkn8rn.com/
