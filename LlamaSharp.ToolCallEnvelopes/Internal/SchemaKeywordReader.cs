@@ -336,7 +336,10 @@ internal sealed class SchemaKeywordReader
         if (!schema.TryGetProperty(propertyName, out var value))
             return defaultValue;
 
-        if (!value.TryGetInt32(out var number) || number < 0)
+        // TryGetInt32 throws on a value that is not a number.
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var number)
+            || number < 0)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,

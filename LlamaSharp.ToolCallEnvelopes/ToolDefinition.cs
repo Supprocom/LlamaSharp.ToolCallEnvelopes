@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -40,6 +42,14 @@ public sealed partial class ToolDefinition
                     $"The tool parameter schema must be a JSON object, but the supplied "
                     + $"JsonElement is {parameters.ValueKind}. Supply an object-valued schema with "
                     + "an explicit root type of 'object' and additionalProperties set to false.",
+                    nameof(parameters));
+            }
+
+            if (!Utf8.IsValid(JsonMarshal.GetRawUtf8Value(parameters)))
+            {
+                throw new ArgumentException(
+                    "The tool parameter schema contains bytes that are not valid UTF-8, so its "
+                    + "text cannot be read. Re-encode the schema JSON as UTF-8 and parse it again.",
                     nameof(parameters));
             }
 

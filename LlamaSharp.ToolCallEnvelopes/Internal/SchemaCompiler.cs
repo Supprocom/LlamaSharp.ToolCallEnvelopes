@@ -28,6 +28,10 @@ internal sealed class SchemaCompiler
     internal CompiledTool? Compile()
     {
         var before = _context.DiagnosticCount;
+        SchemaTextValidator.Validate(Tool.Parameters, _context);
+        if (_context.DiagnosticCount != before)
+            return null;
+
         var root = CompileNode(Tool.Parameters, string.Empty, depth: 1);
         if (root is not null && root.Kind != SchemaKind.Object)
         {
@@ -405,10 +409,7 @@ internal sealed class SchemaCompiler
         }
 
         var effectiveEnumeration = enumeration
-            .Where((value, index) => ValidateStringLiteral(
-                value,
-                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index),
-                "enum"))
+            .Where(value => value.ValueKind == JsonValueKind.String)
             .Where(value =>
             {
                 var length = value.GetString()!.EnumerateRunes().Count();
@@ -423,11 +424,7 @@ internal sealed class SchemaCompiler
                 pointer);
         }
 
-        if (constant is { ValueKind: JsonValueKind.String } stringConstant
-            && ValidateStringLiteral(
-                stringConstant,
-                JsonPointers.Property(pointer, "const"),
-                "const"))
+        if (constant is { ValueKind: JsonValueKind.String } stringConstant)
         {
             var length = stringConstant.GetString()!.EnumerateRunes().Count();
             if (length < minimum || length > maximum)
@@ -534,24 +531,6 @@ internal sealed class SchemaCompiler
             EnumValues = effectiveEnumeration.AsReadOnly(),
             Constant = effectiveConstant,
         };
-    }
-
-    private bool ValidateStringLiteral(
-        JsonElement value,
-        string literalPointer,
-        string constraintName)
-    {
-        if (value.ValueKind != JsonValueKind.String)
-            return false;
-        if (JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-            return true;
-
-        _context.Add(
-            ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-            $"The {constraintName} string is not a valid Unicode scalar sequence. "
-            + unicodeProblem,
-            literalPointer);
-        return false;
     }
 
     private static JsonElement NormalizeNumber(decimal number)
