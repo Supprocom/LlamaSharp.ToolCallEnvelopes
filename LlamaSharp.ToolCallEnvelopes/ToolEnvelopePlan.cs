@@ -366,8 +366,9 @@ public sealed class ToolEnvelopePlan
     {
         var maximum = Options.Limits.MaxDiagnosticPreviewCharacters;
         var escaped = new StringBuilder(Math.Min(payload.Length, maximum));
-        foreach (var character in payload)
+        for (var index = 0; index < payload.Length; index++)
         {
+            var character = payload[index];
             var replacement = character switch
             {
                 '\b' => "\\b",
@@ -378,7 +379,11 @@ public sealed class ToolEnvelopePlan
                 _ when char.IsControl(character) => $"\\u{(int)character:X4}",
                 _ => null,
             };
-            var required = replacement?.Length ?? 1;
+            // A surrogate pair is kept whole, so its high half needs room for both.
+            var startsPair = char.IsHighSurrogate(character)
+                && index + 1 < payload.Length
+                && char.IsLowSurrogate(payload[index + 1]);
+            var required = replacement?.Length ?? (startsPair ? 2 : 1);
             if (escaped.Length + required > maximum)
                 break;
             if (replacement is null)
