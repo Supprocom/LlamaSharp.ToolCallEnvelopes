@@ -115,21 +115,36 @@ public sealed class SchemaLiteralContractTests
     }
 
     [Test]
-    public void Compile_KeepsRepresentableNumericEnumMembersAndRemovesImpossibleMembers()
+    public void Compile_RefusesANumericEnumMemberOverTheCharacterLimit()
     {
         var schema = Closed(
             "\"value\":{\"type\":\"integer\",\"enum\":[12345,2]}",
             required: true);
+
+        Action compile = () => Turn(schema, maximumNumberCharacters: 4);
+
+        var diagnostic = compile.Should().Throw<ToolEnvelopePlanException>()
+            .Which.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.InvalidConstraint);
+        diagnostic.JsonPointer.Should().Be("/properties/value/enum/0");
+        diagnostic.Message.Should().Contain("'12345'")
+            .And.Contain("MaxGeneratedNumberCharacters is 4")
+            .And.Contain("ToolEnvelopePlanOptions.Limits")
+            .And.Contain("shorten the value");
+    }
+
+    [Test]
+    public void Compile_KeepsEveryNumericEnumMemberThatFitsTheCharacterLimit()
+    {
+        var schema = Closed(
+            "\"value\":{\"type\":\"integer\",\"enum\":[1234,2]}",
+            required: true);
+
         var turn = Turn(schema, maximumNumberCharacters: 4);
 
-        turn.Grammar.Should().Contain("\"2\"").And.NotContain("12345");
-        turn.Parse(TestCatalog.ToolRequest("literal", "{\"value\":2}"))
+        turn.Grammar.Should().Contain("\"1234\"").And.Contain("\"2\"");
+        turn.Parse(TestCatalog.ToolRequest("literal", "{\"value\":1234}"))
             .Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
-        turn.TryParse(
-            TestCatalog.ToolRequest("literal", "{\"value\":12345}"),
-            out _,
-            out var error).Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
     private static ToolEnvelopeTurn Turn(string schema, int maximumNumberCharacters) =>

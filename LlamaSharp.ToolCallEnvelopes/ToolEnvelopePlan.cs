@@ -362,38 +362,8 @@ public sealed class ToolEnvelopePlan
         }
     }
 
-    internal string CreateDiagnosticPreview(string payload)
-    {
-        var maximum = Options.Limits.MaxDiagnosticPreviewCharacters;
-        var escaped = new StringBuilder(Math.Min(payload.Length, maximum));
-        for (var index = 0; index < payload.Length; index++)
-        {
-            var character = payload[index];
-            var replacement = character switch
-            {
-                '\b' => "\\b",
-                '\f' => "\\f",
-                '\n' => "\\n",
-                '\r' => "\\r",
-                '\t' => "\\t",
-                _ when char.IsControl(character) => $"\\u{(int)character:X4}",
-                _ => null,
-            };
-            // A surrogate pair is kept whole, so its high half needs room for both.
-            var startsPair = char.IsHighSurrogate(character)
-                && index + 1 < payload.Length
-                && char.IsLowSurrogate(payload[index + 1]);
-            var required = replacement?.Length ?? (startsPair ? 2 : 1);
-            if (escaped.Length + required > maximum)
-                break;
-            if (replacement is null)
-                escaped.Append(character);
-            else
-                escaped.Append(replacement);
-        }
-
-        return escaped.ToString();
-    }
+    internal string CreateDiagnosticPreview(string payload) =>
+        DiagnosticPreview.Create(payload, Options.Limits.MaxDiagnosticPreviewCharacters);
 
     private static string RawTextOrEmpty(JsonElement value) =>
         value.ValueKind == JsonValueKind.Undefined ? string.Empty : value.GetRawText();
