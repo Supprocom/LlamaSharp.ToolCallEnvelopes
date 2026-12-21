@@ -152,6 +152,8 @@ internal sealed class SchemaKeywordReader
                 JsonPointers.Property(pointer, "enum"));
         }
 
+        // Indexed by value, so that even an enum far over the value limit is checked in one pass.
+        var firstIndexes = new Dictionary<(JsonValueKind, object?), int>();
         for (var index = 0; index < values.Length; index++)
         {
             if (!ValueMatchesKind(values[index], kind))
@@ -163,16 +165,12 @@ internal sealed class SchemaKeywordReader
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
             }
 
-            var duplicateIndex = Array.FindIndex(
-                values,
-                0,
-                index,
-                candidate => SchemaValidator.ValuesEqual(candidate, values[index]));
-            if (duplicateIndex >= 0)
+            if (LiteralKey(values[index]) is { } key
+                && !firstIndexes.TryAdd(key, index))
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The enum value repeats the value at index {duplicateIndex}; enum values "
+                    $"The enum value repeats the value at index {firstIndexes[key]}; enum values "
                     + "must be unique.",
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
             }
@@ -180,6 +178,17 @@ internal sealed class SchemaKeywordReader
 
         return Array.AsReadOnly(values.Select(value => value.Clone()).ToArray());
     }
+
+    // Equal keys exactly where SchemaValidator.ValuesEqual holds; null equals nothing.
+    private static (JsonValueKind, object?)? LiteralKey(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Number => TryReadNumber(value, out var number)
+            ? (JsonValueKind.Number, number)
+            : null,
+        JsonValueKind.String => (JsonValueKind.String, value.GetString()),
+        JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null => (value.ValueKind, null),
+        _ => (value.ValueKind, value.GetRawText()),
+    };
 
     internal JsonElement? ReadConstant(JsonElement schema, SchemaKind kind, string pointer)
     {
