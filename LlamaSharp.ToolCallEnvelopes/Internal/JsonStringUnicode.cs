@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
@@ -7,8 +9,46 @@ internal static class JsonStringUnicode
     internal static bool TryValidate(JsonElement value, out string? problem)
     {
         var raw = value.GetRawText();
-        var lastContentIndex = raw.Length - 1;
-        for (var index = 1; index < lastContentIndex; index++)
+        return TryValidateContent(raw.AsSpan(1, raw.Length - 2), out problem);
+    }
+
+    // JsonProperty.Name throws on an unpaired escaped surrogate, so this reads the raw name.
+    internal static bool TryValidateName(JsonProperty property, out string? problem) =>
+        TryValidateContent(
+            Encoding.UTF8.GetString(JsonMarshal.GetRawUtf8PropertyName(property)),
+            out problem);
+
+    // JsonDocument.Parse throws ArgumentException on an unpaired raw surrogate.
+    internal static bool TryValidateResponse(string response, out string? problem)
+    {
+        for (var index = 0; index < response.Length; index++)
+        {
+            var character = response[index];
+            if (!char.IsSurrogate(character))
+                continue;
+
+            if (char.IsHighSurrogate(character)
+                && index + 1 < response.Length
+                && char.IsLowSurrogate(response[index + 1]))
+            {
+                index++;
+                continue;
+            }
+
+            problem =
+                $"The response contains unpaired raw surrogate U+{(int)character:X4} at index "
+                + $"{index}, so it is not valid Unicode text.";
+            return false;
+        }
+
+        problem = null;
+        return true;
+    }
+
+    // The content of one JSON string token, without its quotes.
+    private static bool TryValidateContent(ReadOnlySpan<char> raw, out string? problem)
+    {
+        for (var index = 0; index < raw.Length; index++)
         {
             var character = raw[index];
             if (character == '\\')
@@ -30,7 +70,7 @@ internal static class JsonStringUnicode
                 if (!char.IsHighSurrogate((char)escaped))
                     continue;
 
-                if (index + 6 >= lastContentIndex
+                if (index + 6 >= raw.Length
                     || raw[index + 1] != '\\'
                     || raw[index + 2] != 'u')
                 {
@@ -64,7 +104,7 @@ internal static class JsonStringUnicode
             if (!char.IsHighSurrogate(character))
                 continue;
 
-            if (index + 1 >= lastContentIndex || !char.IsLowSurrogate(raw[index + 1]))
+            if (index + 1 >= raw.Length || !char.IsLowSurrogate(raw[index + 1]))
             {
                 problem =
                     $"The JSON string contains raw high surrogate U+{(int)character:X4} without an "
@@ -79,7 +119,7 @@ internal static class JsonStringUnicode
         return true;
     }
 
-    private static int ReadHexCodeUnit(string raw, int start)
+    private static int ReadHexCodeUnit(ReadOnlySpan<char> raw, int start)
     {
         var value = 0;
         for (var index = start; index < start + 4; index++)

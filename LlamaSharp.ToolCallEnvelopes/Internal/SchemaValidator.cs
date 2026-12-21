@@ -21,6 +21,14 @@ internal static class SchemaValidator
             return false;
         }
 
+        // ValuesEqual reads the string, which throws on an unpaired escaped surrogate.
+        if (schema.Kind == SchemaKind.String
+            && !JsonStringUnicode.TryValidate(value, out var unicodeProblem))
+        {
+            violation = new SchemaViolation(pointer, unicodeProblem!);
+            return false;
+        }
+
         if (schema.Constant is { } constant && !ValuesEqual(value, constant))
         {
             violation = new SchemaViolation(pointer, "The value does not match const.");
@@ -101,6 +109,12 @@ internal static class SchemaValidator
 
         foreach (var property in value.EnumerateObject())
         {
+            if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
+            {
+                violation = new SchemaViolation(pointer, nameProblem!);
+                return false;
+            }
+
             var propertyPointer = JsonPointers.Property(pointer, property.Name);
             if (!seen.Add(property.Name))
             {
@@ -185,12 +199,6 @@ internal static class SchemaValidator
         string pointer,
         out SchemaViolation? violation)
     {
-        if (!JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-        {
-            violation = new SchemaViolation(pointer, unicodeProblem!);
-            return false;
-        }
-
         var text = value.GetString()!;
         var length = text.EnumerateRunes().Count();
         if (length < schema.MinimumLength || length > schema.MaximumLength)

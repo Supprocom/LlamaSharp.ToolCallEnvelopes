@@ -37,6 +37,17 @@ internal static class ToolEnvelopeParser
             return false;
         }
 
+        if (!JsonStringUnicode.TryValidateResponse(output, out var responseProblem))
+        {
+            error = plan.Error(
+                ToolEnvelopeErrorCode.MalformedJson,
+                responseProblem!,
+                string.Empty,
+                output);
+            return false;
+        }
+
+        var maximumDepth = plan.Options.Limits.MaxSchemaDepth;
         JsonDocument document;
         try
         {
@@ -44,7 +55,7 @@ internal static class ToolEnvelopeParser
             {
                 AllowTrailingCommas = false,
                 CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = plan.Options.Limits.MaxSchemaDepth + 8,
+                MaxDepth = maximumDepth > int.MaxValue - 8 ? int.MaxValue : maximumDepth + 8,
             });
         }
         catch (JsonException exception)
@@ -329,6 +340,17 @@ internal static class ToolEnvelopeParser
 
             var nameValue = properties.Single(property => property.Name == "name").Value;
             var arguments = properties.Single(property => property.Name == "arguments").Value;
+            if (nameValue.ValueKind == JsonValueKind.String
+                && !JsonStringUnicode.TryValidate(nameValue, out var nameProblem))
+            {
+                error = plan.Error(
+                    ToolEnvelopeErrorCode.MalformedJson,
+                    nameProblem!,
+                    $"{callPointer}/name",
+                    output);
+                return false;
+            }
+
             if (nameValue.ValueKind != JsonValueKind.String || nameValue.GetString() is not { } name)
             {
                 error = plan.Error(
@@ -394,6 +416,16 @@ internal static class ToolEnvelopeParser
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in properties)
         {
+            if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
+            {
+                error = plan.Error(
+                    ToolEnvelopeErrorCode.MalformedJson,
+                    nameProblem!,
+                    pointer,
+                    output);
+                return false;
+            }
+
             if (!names.Add(property.Name))
             {
                 error = plan.Error(
