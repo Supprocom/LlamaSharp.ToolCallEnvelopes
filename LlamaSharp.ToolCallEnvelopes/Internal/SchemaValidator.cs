@@ -29,14 +29,20 @@ internal static class SchemaValidator
             return false;
         }
 
-        if (schema.Constant is { } constant && !ValuesEqual(value, constant))
+        // A number is bounded before it is compared, and read exactly only once.
+        ExactNumber number = default;
+        var isNumber = schema.Kind is SchemaKind.Integer or SchemaKind.Number;
+        if (isNumber && !TryReadBoundedNumber(value, pointer, limits, out number, out violation))
+            return false;
+
+        if (schema.Constant is { } constant && !Matches(constant))
         {
             violation = new SchemaViolation(pointer, "The value does not match const.");
             return false;
         }
 
         if (schema.EnumValues.Count > 0
-            && !schema.EnumValues.Any(candidate => ValuesEqual(value, candidate)))
+            && !schema.EnumValues.Any(Matches))
         {
             violation = new SchemaViolation(pointer, "The value is not one of the allowed enum values.");
             return false;
@@ -52,7 +58,7 @@ internal static class SchemaValidator
                 return ValidateString(schema, value, pointer, out violation);
             case SchemaKind.Integer:
             case SchemaKind.Number:
-                return ValidateNumber(schema, value, pointer, limits, out violation);
+                return ValidateNumber(schema, number, pointer, out violation);
             case SchemaKind.Boolean:
             case SchemaKind.Null:
                 violation = null;
@@ -64,6 +70,10 @@ internal static class SchemaValidator
                     + "defect because every admitted kind must have a validator. The call was not "
                     + "dispatched; report the plan and response to the package maintainer.");
         }
+
+        bool Matches(JsonElement candidate) => isNumber
+            ? SchemaKeywordReader.TryReadNumber(candidate, out var literal) && literal == number
+            : ValuesEqual(value, candidate);
     }
 
     internal static bool ValuesEqual(JsonElement left, JsonElement right)
@@ -206,13 +216,14 @@ internal static class SchemaValidator
         return true;
     }
 
-    private static bool ValidateNumber(
-        SchemaNode schema,
+    private static bool TryReadBoundedNumber(
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
+        out ExactNumber number,
         out SchemaViolation? violation)
     {
+        number = default;
         var raw = value.GetRawText();
         if (raw.Length > limits.MaxGeneratedNumberCharacters
             || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
@@ -225,7 +236,17 @@ internal static class SchemaValidator
         }
 
         // decimal above is only the range test; it rounds, so every comparison is exact.
-        var number = ExactNumber.Parse(raw);
+        number = ExactNumber.Parse(raw);
+        violation = null;
+        return true;
+    }
+
+    private static bool ValidateNumber(
+        SchemaNode schema,
+        ExactNumber number,
+        string pointer,
+        out SchemaViolation? violation)
+    {
         if (schema.Kind == SchemaKind.Integer && !number.IsInteger)
         {
             violation = new SchemaViolation(pointer, "Expected an integer value.");
