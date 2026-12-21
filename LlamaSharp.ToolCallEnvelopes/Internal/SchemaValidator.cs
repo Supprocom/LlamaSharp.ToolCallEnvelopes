@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -226,7 +225,7 @@ internal static class SchemaValidator
         number = default;
         var raw = value.GetRawText();
         if (raw.Length > limits.MaxGeneratedNumberCharacters
-            || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            || !ExactNumber.TryParseInDecimalRange(raw, out number))
         {
             violation = new SchemaViolation(
                 pointer,
@@ -235,8 +234,6 @@ internal static class SchemaValidator
             return false;
         }
 
-        // decimal above is only the range test; it rounds, so every comparison is exact.
-        number = ExactNumber.Parse(raw);
         violation = null;
         return true;
     }

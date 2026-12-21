@@ -9,7 +9,25 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
 {
     internal bool IsInteger => Digits.Length == 0 || Exponent >= 0;
 
+    private static readonly ExactNumber DecimalMinimum =
+        Parse(decimal.MinValue.ToString(CultureInfo.InvariantCulture));
+
+    private static readonly ExactNumber DecimalMaximum =
+        Parse(decimal.MaxValue.ToString(CultureInfo.InvariantCulture));
+
     private int Sign => Digits.Length == 0 ? 0 : Negative ? -1 : 1;
+
+    // The argument must be the raw text of a valid JSON number. decimal.TryParse is the cheap
+    // first test, but it rounds, so the exact value is also held to the decimal range.
+    internal static bool TryParseInDecimalRange(string json, out ExactNumber number)
+    {
+        number = default;
+        if (!decimal.TryParse(json, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            return false;
+
+        number = Parse(json);
+        return number.CompareTo(DecimalMinimum) >= 0 && number.CompareTo(DecimalMaximum) <= 0;
+    }
 
     // The argument must be the raw text of a valid JSON number.
     internal static ExactNumber Parse(string json)

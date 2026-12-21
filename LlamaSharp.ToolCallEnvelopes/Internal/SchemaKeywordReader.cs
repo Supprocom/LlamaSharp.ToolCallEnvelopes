@@ -446,15 +446,8 @@ internal sealed class SchemaKeywordReader
     internal static bool TryReadNumber(JsonElement value, out ExactNumber number)
     {
         number = default;
-        if (value.ValueKind != JsonValueKind.Number)
-            return false;
-
-        var raw = value.GetRawText();
-        if (!decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-            return false;
-
-        number = ExactNumber.Parse(raw);
-        return true;
+        return value.ValueKind == JsonValueKind.Number
+               && ExactNumber.TryParseInDecimalRange(value.GetRawText(), out number);
     }
 
     private static bool ValueMatchesKind(JsonElement value, SchemaKind kind) => kind switch
