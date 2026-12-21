@@ -532,7 +532,9 @@ internal sealed class SchemaCompiler
                 JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
         }
 
-        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit)
+        // A list whose only problem is the decimal range was already refused for that.
+        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit
+            && !enumeration.All(SchemaKeywordReader.IsOutsideDecimalRange))
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
@@ -556,11 +558,12 @@ internal sealed class SchemaCompiler
             var literalCharacters = effectiveConstant.Value.GetRawText().Length;
             if (literalCharacters > Limits.MaxGeneratedNumberCharacters)
             {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The shortest exact const representation uses {literalCharacters} "
-                    + "characters, but ToolEnvelopeLimits.MaxGeneratedNumberCharacters is "
-                    + $"{Limits.MaxGeneratedNumberCharacters}.",
+                AddOverLimit(
+                    "const",
+                    numericConstant.GetRawText(),
+                    literalCharacters,
+                    nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
+                    Limits.MaxGeneratedNumberCharacters,
                     JsonPointers.Property(pointer, "const"));
             }
         }
@@ -602,7 +605,8 @@ internal sealed class SchemaCompiler
             literalPointer);
     }
 
-    // Every digit is kept: a number decimal holds exactly is written as decimal writes it.
+    // Every digit is kept: a number decimal holds exactly is written as decimal writes it,
+    // unless the schema author's own spelling is shorter.
     private static JsonElement NormalizeNumber(JsonElement value)
     {
         var raw = value.GetRawText();
@@ -611,6 +615,9 @@ internal sealed class SchemaCompiler
         var shortest = ExactNumber.Parse(number.ToString(CultureInfo.InvariantCulture)) == exact
             ? ShortestText(number)
             : exact.ToJsonText();
+        if (raw.Length < shortest.Length)
+            return value.Clone();
+
         using var document = JsonDocument.Parse(shortest);
         return document.RootElement.Clone();
     }

@@ -156,9 +156,10 @@ internal sealed class SchemaKeywordReader
         {
             if (!ValueMatchesKind(values[index], kind))
             {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The enum value does not match declared type {SchemaKinds.JsonName(kind)}.",
+                AddUnusableLiteral(
+                    "enum",
+                    values[index],
+                    kind,
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
             }
 
@@ -187,14 +188,46 @@ internal sealed class SchemaKeywordReader
 
         if (!ValueMatchesKind(constant, kind))
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"The const value does not match declared type {SchemaKinds.JsonName(kind)}.",
+            AddUnusableLiteral(
+                "const",
+                constant,
+                kind,
                 JsonPointers.Property(pointer, "const"));
         }
 
         return constant.Clone();
     }
+
+    private void AddUnusableLiteral(
+        string constraintName,
+        JsonElement value,
+        SchemaKind kind,
+        string literalPointer)
+    {
+        string message;
+        if (kind is SchemaKind.Integer or SchemaKind.Number && IsOutsideDecimalRange(value))
+        {
+            var preview = DiagnosticPreview.Create(
+                value.GetRawText(),
+                _context.Limits.MaxDiagnosticPreviewCharacters);
+            message = $"The {constraintName} value '{preview}' is outside the .NET decimal range "
+                      + "that numbers are limited to. Use a value inside that range, or declare "
+                      + "the property as a string.";
+        }
+        else
+        {
+            message = $"The {constraintName} value does not match declared type "
+                      + $"{SchemaKinds.JsonName(kind)}.";
+        }
+
+        _context.Add(
+            ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
+            message,
+            literalPointer);
+    }
+
+    internal static bool IsOutsideDecimalRange(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && !TryReadNumber(value, out _);
 
     internal void ValidateConstantAgainstEnumeration(
         JsonElement? constant,
