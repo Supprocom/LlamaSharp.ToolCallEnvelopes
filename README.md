@@ -106,5 +106,6 @@ for the exact accepted JSON Schema subset.
 ## Commercial license
 
 You can already use and fork everything for free under the AGPL-3.0.
-The Supprocom Commercial License: use every Supprocom .NET library in closed-source products, while your subscription is ongoing.
+The Supprocom Commercial License: use every Supprocom .NET library in closed-source products,
+while your subscription is ongoing.
 Tiers, prices and checkout: https://supprocom.mkn8rn.com/
