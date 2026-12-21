@@ -6,7 +6,7 @@ namespace ReleaseChecks;
 internal static class ConsumerCheck
 {
     private const string PackageId = "Supprocom.LlamaSharp.ToolCallEnvelopes";
-    private const string ExpectedVersion = "0.2.2";
+    private static readonly string ExpectedVersion = RepositoryPaths.ReadPackageVersion();
     private const string WorkingDirectory = "artifacts/package-consumer";
 
     public static void Run(string packageDirectory)
@@ -42,9 +42,10 @@ internal static class ConsumerCheck
         File.Copy(Path.Combine(template, "PackageConsumer.csproj"), Path.Combine(workingPath, "PackageConsumer.csproj"));
         File.Copy(Path.Combine(template, "Program.cs"), Path.Combine(workingPath, "Program.cs"));
 
+        var versionProperty = $"-p:PackageVersionUnderTest={ExpectedVersion}";
         var project = Path.Combine(workingPath, "PackageConsumer.csproj");
         var packagesPath = Path.Combine(workingPath, "packages");
-        if (Dotnet(["restore", project, "--source", sourcePath, "--packages", packagesPath, "--no-cache", "--force-evaluate"], null) != 0)
+        if (Dotnet(["restore", project, versionProperty, "--source", sourcePath, "--packages", packagesPath, "--no-cache", "--force-evaluate"], null) != 0)
         {
             throw new CheckFailedException(
                 "The isolated net10.0 consumer could not restore the packed release from " +
@@ -72,14 +73,14 @@ internal static class ConsumerCheck
                 "that will be published.");
         }
 
-        if (Dotnet(["build", project, "--configuration", "Release", "--no-restore"], null) != 0)
+        if (Dotnet(["build", project, versionProperty, "--configuration", "Release", "--no-restore"], null) != 0)
         {
             throw new CheckFailedException(
                 "The isolated net10.0 consumer restored the package but could not compile its public API.");
         }
 
         var output = new List<string>();
-        var exitCode = Dotnet(["run", "--project", project, "--configuration", "Release", "--no-build"], output);
+        var exitCode = Dotnet(["run", "--project", project, versionProperty, "--configuration", "Release", "--no-build"], output);
         if (exitCode != 0 || output.Any(line => !line.StartsWith("PACKAGE_CONSUMER_OK ", StringComparison.OrdinalIgnoreCase)))
         {
             throw new CheckFailedException(
