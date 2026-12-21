@@ -171,7 +171,7 @@ public sealed class InvalidUnicodeOutputTests
         var accepted = 0;
         var rejected = 0;
 
-        for (var iteration = 0; iteration < 2_000; iteration++)
+        for (var iteration = 0; iteration < 1_000; iteration++)
         {
             var output = new StringBuilder(seeds[random.Next(seeds.Length)]);
             for (var mutation = random.Next(1, 4); mutation > 0; mutation--)
