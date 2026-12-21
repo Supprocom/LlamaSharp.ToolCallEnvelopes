@@ -351,8 +351,13 @@ internal sealed class SchemaKeywordReader
         return number;
     }
 
-    internal decimal? ReadDecimal(JsonElement schema, string propertyName, string pointer)
+    internal ExactNumber? ReadBound(
+        JsonElement schema,
+        string propertyName,
+        string pointer,
+        out string? displayText)
     {
+        displayText = null;
         if (!schema.TryGetProperty(propertyName, out var value))
             return null;
 
@@ -365,6 +370,10 @@ internal sealed class SchemaKeywordReader
             return null;
         }
 
+        displayText = number.DisplayText(decimal.Parse(
+            value.GetRawText(),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture));
         return number;
     }
 
@@ -387,15 +396,19 @@ internal sealed class SchemaKeywordReader
         return unique;
     }
 
-    internal static bool TryReadNumber(JsonElement value, out decimal number)
+    // A number is admitted only inside the decimal range, and then read exactly.
+    internal static bool TryReadNumber(JsonElement value, out ExactNumber number)
     {
         number = default;
-        return value.ValueKind == JsonValueKind.Number
-               && decimal.TryParse(
-                   value.GetRawText(),
-                   NumberStyles.Float,
-                   CultureInfo.InvariantCulture,
-                   out number);
+        if (value.ValueKind != JsonValueKind.Number)
+            return false;
+
+        var raw = value.GetRawText();
+        if (!decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            return false;
+
+        number = ExactNumber.Parse(raw);
+        return true;
     }
 
     private static bool ValueMatchesKind(JsonElement value, SchemaKind kind) => kind switch
@@ -403,8 +416,7 @@ internal sealed class SchemaKeywordReader
         SchemaKind.Object => value.ValueKind == JsonValueKind.Object,
         SchemaKind.Array => value.ValueKind == JsonValueKind.Array,
         SchemaKind.String => value.ValueKind == JsonValueKind.String,
-        SchemaKind.Integer => TryReadNumber(value, out var number)
-                              && decimal.Truncate(number) == number,
+        SchemaKind.Integer => TryReadNumber(value, out var number) && number.IsInteger,
         SchemaKind.Number => TryReadNumber(value, out _),
         SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         SchemaKind.Null => value.ValueKind == JsonValueKind.Null,

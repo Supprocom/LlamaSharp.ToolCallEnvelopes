@@ -70,16 +70,8 @@ internal static class SchemaValidator
     {
         if (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number)
         {
-            return decimal.TryParse(
-                       left.GetRawText(),
-                       NumberStyles.Float,
-                       CultureInfo.InvariantCulture,
-                       out var leftNumber)
-                   && decimal.TryParse(
-                       right.GetRawText(),
-                       NumberStyles.Float,
-                       CultureInfo.InvariantCulture,
-                       out var rightNumber)
+            return SchemaKeywordReader.TryReadNumber(left, out var leftNumber)
+                   && SchemaKeywordReader.TryReadNumber(right, out var rightNumber)
                    && leftNumber == rightNumber;
         }
 
@@ -223,7 +215,7 @@ internal static class SchemaValidator
     {
         var raw = value.GetRawText();
         if (raw.Length > limits.MaxGeneratedNumberCharacters
-            || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
         {
             violation = new SchemaViolation(
                 pointer,
@@ -232,25 +224,27 @@ internal static class SchemaValidator
             return false;
         }
 
-        if (schema.Kind == SchemaKind.Integer && decimal.Truncate(number) != number)
+        // decimal above is only the range test; it rounds, so every comparison is exact.
+        var number = ExactNumber.Parse(raw);
+        if (schema.Kind == SchemaKind.Integer && !number.IsInteger)
         {
             violation = new SchemaViolation(pointer, "Expected an integer value.");
             return false;
         }
 
-        if (schema.Minimum is not null && number < schema.Minimum)
+        if (schema.Minimum is { } minimum && number.CompareTo(minimum) < 0)
         {
             violation = new SchemaViolation(
                 pointer,
-                $"The value is below the minimum {schema.Minimum.Value.ToString(CultureInfo.InvariantCulture)}.");
+                $"The value is below the minimum {schema.MinimumText}.");
             return false;
         }
 
-        if (schema.Maximum is not null && number > schema.Maximum)
+        if (schema.Maximum is { } maximum && number.CompareTo(maximum) > 0)
         {
             violation = new SchemaViolation(
                 pointer,
-                $"The value is above the maximum {schema.Maximum.Value.ToString(CultureInfo.InvariantCulture)}.");
+                $"The value is above the maximum {schema.MaximumText}.");
             return false;
         }
 

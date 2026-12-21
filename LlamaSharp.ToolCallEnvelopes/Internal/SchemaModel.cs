@@ -46,8 +46,10 @@ internal sealed record SchemaNode
     internal int MaximumItems { get; init; }
     internal int MinimumLength { get; init; }
     internal int MaximumLength { get; init; }
-    internal decimal? Minimum { get; init; }
-    internal decimal? Maximum { get; init; }
+    internal ExactNumber? Minimum { get; init; }
+    internal ExactNumber? Maximum { get; init; }
+    internal string? MinimumText { get; init; }
+    internal string? MaximumText { get; init; }
     internal IReadOnlyList<JsonElement> EnumValues { get; init; } = [];
     internal JsonElement? Constant { get; init; }
 }

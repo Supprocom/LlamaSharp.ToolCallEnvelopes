@@ -459,13 +459,13 @@ internal sealed class SchemaCompiler
         IReadOnlyList<JsonElement> enumeration,
         JsonElement? constant)
     {
-        var minimum = _keywords.ReadDecimal(schema, "minimum", pointer);
-        var maximum = _keywords.ReadDecimal(schema, "maximum", pointer);
-        if (minimum is not null && maximum is not null && minimum > maximum)
+        var minimum = _keywords.ReadBound(schema, "minimum", pointer, out var minimumText);
+        var maximum = _keywords.ReadBound(schema, "maximum", pointer, out var maximumText);
+        if (minimum is { } lower && maximum is { } upper && lower.CompareTo(upper) > 0)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"Numeric minimum {minimum} exceeds maximum {maximum}.",
+                $"Numeric minimum {minimumText} exceeds maximum {maximumText}.",
                 pointer);
         }
 
@@ -473,13 +473,12 @@ internal sealed class SchemaCompiler
         foreach (var value in enumeration)
         {
             if (!SchemaKeywordReader.TryReadNumber(value, out var number)
-                || minimum is not null && number < minimum
-                || maximum is not null && number > maximum)
+                || IsOutside(number, minimum, maximum))
             {
                 continue;
             }
 
-            var normalized = NormalizeNumber(number);
+            var normalized = NormalizeNumber(value);
             if (normalized.GetRawText().Length <= Limits.MaxGeneratedNumberCharacters)
                 effectiveEnumeration.Add(normalized);
         }
@@ -497,9 +496,8 @@ internal sealed class SchemaCompiler
         if (constant is { } numericConstant
             && SchemaKeywordReader.TryReadNumber(numericConstant, out var constantNumber))
         {
-            effectiveConstant = NormalizeNumber(constantNumber);
-            if (minimum is not null && constantNumber < minimum
-                || maximum is not null && constantNumber > maximum)
+            effectiveConstant = NormalizeNumber(numericConstant);
+            if (IsOutside(constantNumber, minimum, maximum))
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
@@ -528,13 +526,23 @@ internal sealed class SchemaCompiler
             Description = description,
             Minimum = minimum,
             Maximum = maximum,
+            MinimumText = minimumText,
+            MaximumText = maximumText,
             EnumValues = effectiveEnumeration.AsReadOnly(),
             Constant = effectiveConstant,
         };
     }
 
-    private static JsonElement NormalizeNumber(decimal number)
+    private static bool IsOutside(ExactNumber number, ExactNumber? minimum, ExactNumber? maximum) =>
+        minimum is { } lower && number.CompareTo(lower) < 0
+        || maximum is { } upper && number.CompareTo(upper) > 0;
+
+    private static JsonElement NormalizeNumber(JsonElement value)
     {
+        var number = decimal.Parse(
+            value.GetRawText(),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture);
         var fixedOrGeneral = number.ToString("G29", CultureInfo.InvariantCulture);
         var scientific = number
             .ToString("0.############################E+0", CultureInfo.InvariantCulture)

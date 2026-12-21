@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -169,10 +168,10 @@ internal static class SemanticPromptBuilder
                 break;
             case SchemaKind.Integer:
             case SchemaKind.Number:
-                if (node.Minimum is not null)
-                    output.Append(", min ").Append(node.Minimum.Value.ToString(CultureInfo.InvariantCulture));
-                if (node.Maximum is not null)
-                    output.Append(", max ").Append(node.Maximum.Value.ToString(CultureInfo.InvariantCulture));
+                if (node.MinimumText is not null)
+                    output.Append(", min ").Append(node.MinimumText);
+                if (node.MaximumText is not null)
+                    output.Append(", max ").Append(node.MaximumText);
                 break;
         }
 
