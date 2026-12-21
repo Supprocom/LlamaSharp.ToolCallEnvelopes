@@ -7,6 +7,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class CanonicalJson
 {
+    // Schema annotations may nest deeper than the writer's default cap of 1000.
+    private static readonly JsonWriterOptions WriterOptions = new() { MaxDepth = int.MaxValue };
+
     internal static string SerializeAssistantMessage(string text) =>
         Write(writer =>
         {
@@ -60,7 +63,7 @@ internal static class CanonicalJson
         ToolEnvelopePlanOptions options)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
         {
             writer.WriteStartObject();
             writer.WriteBoolean("allow_refusal", options.AllowRefusal);
@@ -84,40 +87,62 @@ internal static class CanonicalJson
         return Convert.ToHexString(SHA256.HashData(buffer.WrittenSpan));
     }
 
+    // An explicit stack, because recursion over deeply nested annotations would overflow.
     internal static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
     {
-        switch (value.ValueKind)
+        var pending = new Stack<CanonicalStep>();
+        pending.Push(new CanonicalStep(value, Name: null, Closes: JsonValueKind.Undefined));
+        while (pending.TryPop(out var step))
         {
-            case JsonValueKind.Object:
-                writer.WriteStartObject();
-                foreach (var property in value.EnumerateObject().OrderBy(
-                             property => property.Name,
-                             StringComparer.Ordinal))
-                {
-                    writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
-                }
-
+            if (step.Closes == JsonValueKind.Object)
+            {
                 writer.WriteEndObject();
-                break;
+                continue;
+            }
 
-            case JsonValueKind.Array:
-                writer.WriteStartArray();
-                foreach (var item in value.EnumerateArray())
-                    WriteCanonical(writer, item);
+            if (step.Closes == JsonValueKind.Array)
+            {
                 writer.WriteEndArray();
-                break;
+                continue;
+            }
 
-            default:
-                value.WriteTo(writer);
-                break;
+            if (step.Name is not null)
+                writer.WritePropertyName(step.Name);
+
+            switch (step.Value.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    writer.WriteStartObject();
+                    pending.Push(new CanonicalStep(default, null, JsonValueKind.Object));
+                    // Pushed in reverse, so that the names are written in ordinal order.
+                    foreach (var property in step.Value.EnumerateObject()
+                                 .OrderBy(property => property.Name, StringComparer.Ordinal)
+                                 .Reverse())
+                    {
+                        pending.Push(new CanonicalStep(
+                            property.Value, property.Name, JsonValueKind.Undefined));
+                    }
+
+                    break;
+
+                case JsonValueKind.Array:
+                    writer.WriteStartArray();
+                    pending.Push(new CanonicalStep(default, null, JsonValueKind.Array));
+                    foreach (var item in step.Value.EnumerateArray().Reverse())
+                        pending.Push(new CanonicalStep(item, null, JsonValueKind.Undefined));
+                    break;
+
+                default:
+                    step.Value.WriteTo(writer);
+                    break;
+            }
         }
     }
 
     private static string Write(Action<Utf8JsonWriter> write)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
             write(writer);
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
@@ -135,4 +160,10 @@ internal static class CanonicalJson
 
         writer.WriteEndObject();
     }
+
+    // Either one value to write, under its name inside an object, or a container to close.
+    private readonly record struct CanonicalStep(
+        JsonElement Value,
+        string? Name,
+        JsonValueKind Closes);
 }
