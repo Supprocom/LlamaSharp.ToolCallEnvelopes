@@ -39,6 +39,27 @@ public sealed class DiagnosticPreviewTests
             .Which.Error.PayloadPreview.Should().Be("abcd");
     }
 
+    [Test]
+    public void StreamPreview_EscapesAHighSurrogateWhoseLowHalfNeverArrived()
+    {
+        var reader = TestCatalog.Turn().CreateStreamReader();
+
+        Action feed = () => reader.Feed("{\"text\":\"\n\ud83d");
+
+        feed.Should().Throw<ToolEnvelopeException>()
+            .Which.Error.PayloadPreview.Should().Be("{\"text\":\"\\n\\uD83D");
+    }
+
+    // An escaped half takes six characters of the maximum, as a control character does.
+    [TestCase(7, "ab")]
+    [TestCase(8, "ab\\uDC00")]
+    public void Preview_CountsAnEscapedSurrogateAsSixCharacters(int maximum, string expected)
+    {
+        Turn(maximum).TryParse("ab\udc00c", out _, out var error).Should().BeFalse();
+
+        error!.PayloadPreview.Should().Be(expected);
+    }
+
     private static ToolEnvelopeTurn Turn(int maximum, int envelope = 65_536) =>
         TestCatalog.Turn(limits: ToolEnvelopeLimits.Constrained with
         {
