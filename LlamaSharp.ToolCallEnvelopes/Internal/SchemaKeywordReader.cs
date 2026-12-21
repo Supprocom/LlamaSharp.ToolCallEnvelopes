@@ -246,6 +246,10 @@ internal sealed class SchemaKeywordReader
         if (constant is null || enumeration.Count == 0)
             return;
 
+        // Already refused for its range; a number outside it equals no enum value.
+        if (IsOutsideDecimalRange(constant.Value))
+            return;
+
         if (!enumeration.Any(value => SchemaValidator.ValuesEqual(value, constant.Value)))
         {
             _context.Add(

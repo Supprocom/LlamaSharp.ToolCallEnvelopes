@@ -38,6 +38,16 @@ public sealed class NumberRefusalTests
             + "limited to. Use a value inside that range, or declare the property as a string.");
     }
 
+    [TestCase("integer")]
+    [TestCase("number")]
+    public void ConstAndEnumOutsideTheDecimalRange_AreNotAlsoCalledDifferent(string type)
+    {
+        var diagnostics = Diagnostics(type, "\"enum\":[" + Huge + "],\"const\":" + Huge);
+
+        diagnostics.Select(diagnostic => diagnostic.JsonPointer)
+            .Should().Equal("/properties/v/enum/0", "/properties/v/const");
+    }
+
     [Test]
     public void EnumThatAlsoViolatesItsBounds_StillSaysNoValueSatisfiesThem()
     {
