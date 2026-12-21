@@ -44,14 +44,9 @@ jobs:
           --logger "console;verbosity=minimal"
 
       - name: Enforce coverage
-        shell: pwsh
-        run: |
-          $report = Get-ChildItem artifacts/coverage -Recurse -Filter coverage.cobertura.xml |
-              Select-Object -First 1
-          if ($null -eq $report) {
-              throw 'The test run produced no Cobertura coverage report.'
-          }
-          ./eng/Verify-Coverage.ps1 -ReportPath $report.FullName
+        run: >-
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- verify-coverage artifacts/coverage
 
       - name: Pack
         run: >-
@@ -60,12 +55,11 @@ jobs:
           --output artifacts/package
 
       - name: Inspect package
-        shell: pwsh
         run: >-
-          ./eng/Verify-Package.ps1
-          -PackageDirectory artifacts/package
-          -ExpectedCommit $env:GITHUB_SHA
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- verify-package artifacts/package --expected-commit "$GITHUB_SHA"
 
       - name: Test isolated package consumer
-        shell: pwsh
-        run: ./eng/Test-PackageConsumer.ps1 -PackageDirectory artifacts/package
+        run: >-
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- test-consumer artifacts/package
