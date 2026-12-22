@@ -40,6 +40,20 @@ internal static class SafetyTestSupport
     public static ToolDefinition Tool(string schemaJson, string name = "t") =>
         new(name, "Tool " + name, Json(schemaJson));
 
+    public static IReadOnlyList<string> Unsupported(string schemaJson)
+    {
+        var converted = LlamaSharpJsonSchemaConverter.TryConvertFragment(
+            Json(schemaJson), "t0-", out _, out _, out var unsupported);
+        return converted || unsupported.Count > 0 ? unsupported : ["(not converted)"];
+    }
+
+    public static string Grammar(string schemaJson)
+    {
+        LlamaSharpJsonSchemaConverter.TryConvertFragment(
+            Json(schemaJson), "t0-", out _, out var body, out _);
+        return body;
+    }
+
     /// <summary>One inferred-mode call per argument object, with ids c0, c1 and so on.</summary>
     public static string Calls(params (string Name, string Arguments)[] calls) =>
         "{\"tool_calls\":[" + string.Join(",", calls.Select((call, i) =>

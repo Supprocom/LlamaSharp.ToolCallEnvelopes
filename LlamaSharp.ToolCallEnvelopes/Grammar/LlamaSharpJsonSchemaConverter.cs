@@ -196,7 +196,7 @@ public static class LlamaSharpJsonSchemaConverter
     {
         private readonly JsonElement _root;
         private readonly string _prefix;
-        private readonly Dictionary<string, JsonElement> _defs = new(StringComparer.Ordinal);
+        private readonly SchemaDefinitions _definitions;
         private readonly List<(string Name, string Body)> _rules = new();
         private readonly Dictionary<string, string> _nameByContentHash = new(StringComparer.Ordinal);
         private readonly HashSet<string> _reservedNames = new(StringComparer.Ordinal);
@@ -211,10 +211,7 @@ public static class LlamaSharpJsonSchemaConverter
         {
             _root = root;
             _prefix = prefix ?? string.Empty;
-            if (root.TryGetProperty("$defs", out var d) && d.ValueKind == JsonValueKind.Object)
-                foreach (var p in d.EnumerateObject()) _defs[p.Name] = p.Value;
-            if (root.TryGetProperty("definitions", out var d2) && d2.ValueKind == JsonValueKind.Object)
-                foreach (var p in d2.EnumerateObject()) _defs[p.Name] = p.Value;
+            _definitions = new SchemaDefinitions(root);
 
             foreach (var reserved in new[]
             {
@@ -732,7 +729,7 @@ public static class LlamaSharpJsonSchemaConverter
             if (_refToRuleName.TryGetValue(refPath, out var existing))
                 return existing;
 
-            if (!TryResolveLocalRef(refPath, out var target, out var defName))
+            if (!_definitions.TryResolve(refPath, out var target, out var defName))
             {
                 TrackUnsupported($"{pointer}/$ref ({refPath}; unresolved)");
                 return EmitPrimitiveRef("value");
@@ -743,30 +740,10 @@ public static class LlamaSharpJsonSchemaConverter
             _refToRuleName[refPath] = ruleName;
 
             // Visit target and replace the slot contents.
-            var innerName = Visit(target!.Value, refPath, "def-" + Sanitize(defName));
+            var innerName = Visit(target, refPath, "def-" + Sanitize(defName));
             // Body is an alias alternation with a single branch.
             AddOrAliasRule(ruleName, innerName);
             return ruleName;
-        }
-
-        private bool TryResolveLocalRef(string refPath, out JsonElement? target, out string defName)
-        {
-            target = null;
-            defName = "ref";
-            // Supported shapes: #/$defs/Name and #/definitions/Name.
-            const string defsPrefix = "#/$defs/";
-            const string definitionsPrefix = "#/definitions/";
-            string? name = null;
-            if (refPath.StartsWith(defsPrefix, StringComparison.Ordinal))
-                name = refPath.Substring(defsPrefix.Length);
-            else if (refPath.StartsWith(definitionsPrefix, StringComparison.Ordinal))
-                name = refPath.Substring(definitionsPrefix.Length);
-
-            if (name is null) return false;
-            if (!_defs.TryGetValue(name, out var el)) return false;
-            target = el;
-            defName = name;
-            return true;
         }
 
         // ───────────────────────────────────────────────────────────────
@@ -1056,6 +1033,59 @@ public static class LlamaSharpJsonSchemaConverter
             }
             sb.Append('"');
             return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// The root's named schemas. <c>$defs</c> and <c>definitions</c> are kept
+    /// apart, because one name may stand for a different schema in each.
+    /// </summary>
+    internal sealed class SchemaDefinitions
+    {
+        private const string DefsPrefix = "#/$defs/";
+        private const string DefinitionsPrefix = "#/definitions/";
+
+        private readonly Dictionary<string, JsonElement> _defs;
+        private readonly Dictionary<string, JsonElement> _definitions;
+
+        public SchemaDefinitions(JsonElement root)
+        {
+            _defs = Read(root, "$defs");
+            _definitions = Read(root, "definitions");
+        }
+
+        public bool TryResolve(string refPath, out JsonElement target, out string defName)
+        {
+            target = default;
+            defName = "ref";
+            // Supported shapes: #/$defs/Name and #/definitions/Name.
+            if (refPath.StartsWith(DefsPrefix, StringComparison.Ordinal))
+            {
+                defName = refPath.Substring(DefsPrefix.Length);
+                return _defs.TryGetValue(defName, out target);
+            }
+
+            if (refPath.StartsWith(DefinitionsPrefix, StringComparison.Ordinal))
+            {
+                defName = refPath.Substring(DefinitionsPrefix.Length);
+                return _definitions.TryGetValue(defName, out target);
+            }
+
+            return false;
+        }
+
+        private static Dictionary<string, JsonElement> Read(JsonElement root, string keyword)
+        {
+            var schemas = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty(keyword, out var found)
+                && found.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in found.EnumerateObject())
+                    schemas[property.Name] = property.Value;
+            }
+
+            return schemas;
         }
     }
 
