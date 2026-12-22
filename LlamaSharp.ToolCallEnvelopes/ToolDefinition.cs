@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -40,6 +42,14 @@ public sealed partial class ToolDefinition
                     $"The tool parameter schema must be a JSON object, but the supplied "
                     + $"JsonElement is {parameters.ValueKind}. Supply an object-valued schema with "
                     + "an explicit root type of 'object' and additionalProperties set to false.",
+                    nameof(parameters));
+            }
+
+            if (!Utf8.IsValid(JsonMarshal.GetRawUtf8Value(parameters)))
+            {
+                throw new ArgumentException(
+                    "The tool parameter schema contains bytes that are not valid UTF-8, so its "
+                    + "text cannot be read. Re-encode the schema JSON as UTF-8 and parse it again.",
                     nameof(parameters));
             }
 
@@ -132,8 +142,18 @@ public sealed partial class ToolDefinition
                 + "printable text before compiling the model-facing catalog.",
                 parameterName);
         }
+
+        var surrogateIndex = JsonStringUnicode.IndexOfUnpairedSurrogate(description);
+        if (surrogateIndex >= 0)
+        {
+            throw new ArgumentException(
+                "The tool description contains unpaired surrogate "
+                + $"U+{(int)description[surrogateIndex]:X4} at index {surrogateIndex}. Remove it "
+                + "or add its missing half so the description is valid Unicode text.",
+                parameterName);
+        }
     }
 
-    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_.-]{0,63}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_.-]{0,63}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex ToolNamePattern();
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -13,6 +12,9 @@ internal static class SchemaValidator
         ToolEnvelopeLimits limits,
         out SchemaViolation? violation)
     {
+        if (!StackGuard.HasRoom)
+            return TryValidateOnFreshStack(schema, value, pointer, limits, out violation);
+
         if (!KindMatches(schema.Kind, value))
         {
             violation = new SchemaViolation(
@@ -21,14 +23,28 @@ internal static class SchemaValidator
             return false;
         }
 
-        if (schema.Constant is { } constant && !ValuesEqual(value, constant))
+        // ValuesEqual reads the string, which throws on an unpaired escaped surrogate.
+        if (schema.Kind == SchemaKind.String
+            && !JsonStringUnicode.TryValidate(value, out var unicodeProblem))
+        {
+            violation = new SchemaViolation(pointer, unicodeProblem!);
+            return false;
+        }
+
+        // A number is bounded before it is compared, and read exactly only once.
+        ExactNumber number = default;
+        var isNumber = schema.Kind is SchemaKind.Integer or SchemaKind.Number;
+        if (isNumber && !TryReadBoundedNumber(value, pointer, limits, out number, out violation))
+            return false;
+
+        if (schema.Constant is { } constant && !Matches(constant))
         {
             violation = new SchemaViolation(pointer, "The value does not match const.");
             return false;
         }
 
         if (schema.EnumValues.Count > 0
-            && !schema.EnumValues.Any(candidate => ValuesEqual(value, candidate)))
+            && !schema.EnumValues.Any(Matches))
         {
             violation = new SchemaViolation(pointer, "The value is not one of the allowed enum values.");
             return false;
@@ -44,7 +60,7 @@ internal static class SchemaValidator
                 return ValidateString(schema, value, pointer, out violation);
             case SchemaKind.Integer:
             case SchemaKind.Number:
-                return ValidateNumber(schema, value, pointer, limits, out violation);
+                return ValidateNumber(schema, number, pointer, out violation);
             case SchemaKind.Boolean:
             case SchemaKind.Null:
                 violation = null;
@@ -56,22 +72,30 @@ internal static class SchemaValidator
                     + "defect because every admitted kind must have a validator. The call was not "
                     + "dispatched; report the plan and response to the package maintainer.");
         }
+
+        bool Matches(JsonElement candidate) => isNumber
+            ? SchemaKeywordReader.TryReadNumber(candidate, out var literal) && literal == number
+            : ValuesEqual(value, candidate);
+    }
+
+    private static bool TryValidateOnFreshStack(
+        SchemaNode schema,
+        JsonElement value,
+        string pointer,
+        ToolEnvelopeLimits limits,
+        out SchemaViolation? violation)
+    {
+        (var valid, violation) = StackGuard.RunOnFreshStack(() =>
+            (TryValidate(schema, value, pointer, limits, out var found), found));
+        return valid;
     }
 
     internal static bool ValuesEqual(JsonElement left, JsonElement right)
     {
         if (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number)
         {
-            return decimal.TryParse(
-                       left.GetRawText(),
-                       NumberStyles.Float,
-                       CultureInfo.InvariantCulture,
-                       out var leftNumber)
-                   && decimal.TryParse(
-                       right.GetRawText(),
-                       NumberStyles.Float,
-                       CultureInfo.InvariantCulture,
-                       out var rightNumber)
+            return SchemaKeywordReader.TryReadNumber(left, out var leftNumber)
+                   && SchemaKeywordReader.TryReadNumber(right, out var rightNumber)
                    && leftNumber == rightNumber;
         }
 
@@ -101,6 +125,12 @@ internal static class SchemaValidator
 
         foreach (var property in value.EnumerateObject())
         {
+            if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
+            {
+                violation = new SchemaViolation(pointer, nameProblem!);
+                return false;
+            }
+
             var propertyPointer = JsonPointers.Property(pointer, property.Name);
             if (!seen.Add(property.Name))
             {
@@ -185,12 +215,6 @@ internal static class SchemaValidator
         string pointer,
         out SchemaViolation? violation)
     {
-        if (!JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-        {
-            violation = new SchemaViolation(pointer, unicodeProblem!);
-            return false;
-        }
-
         var text = value.GetString()!;
         var length = text.EnumerateRunes().Count();
         if (length < schema.MinimumLength || length > schema.MaximumLength)
@@ -206,16 +230,17 @@ internal static class SchemaValidator
         return true;
     }
 
-    private static bool ValidateNumber(
-        SchemaNode schema,
+    private static bool TryReadBoundedNumber(
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
+        out ExactNumber number,
         out SchemaViolation? violation)
     {
+        number = default;
         var raw = value.GetRawText();
         if (raw.Length > limits.MaxGeneratedNumberCharacters
-            || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            || !ExactNumber.TryParseInDecimalRange(raw, out number))
         {
             violation = new SchemaViolation(
                 pointer,
@@ -224,25 +249,35 @@ internal static class SchemaValidator
             return false;
         }
 
-        if (schema.Kind == SchemaKind.Integer && decimal.Truncate(number) != number)
+        violation = null;
+        return true;
+    }
+
+    private static bool ValidateNumber(
+        SchemaNode schema,
+        ExactNumber number,
+        string pointer,
+        out SchemaViolation? violation)
+    {
+        if (schema.Kind == SchemaKind.Integer && !number.IsInteger)
         {
             violation = new SchemaViolation(pointer, "Expected an integer value.");
             return false;
         }
 
-        if (schema.Minimum is not null && number < schema.Minimum)
+        if (schema.Minimum is { } minimum && number.CompareTo(minimum) < 0)
         {
             violation = new SchemaViolation(
                 pointer,
-                $"The value is below the minimum {schema.Minimum.Value.ToString(CultureInfo.InvariantCulture)}.");
+                $"The value is below the minimum {schema.MinimumText}.");
             return false;
         }
 
-        if (schema.Maximum is not null && number > schema.Maximum)
+        if (schema.Maximum is { } maximum && number.CompareTo(maximum) > 0)
         {
             violation = new SchemaViolation(
                 pointer,
-                $"The value is above the maximum {schema.Maximum.Value.ToString(CultureInfo.InvariantCulture)}.");
+                $"The value is above the maximum {schema.MaximumText}.");
             return false;
         }
 

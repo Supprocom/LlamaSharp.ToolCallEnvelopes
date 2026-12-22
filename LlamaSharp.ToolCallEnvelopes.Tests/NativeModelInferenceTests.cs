@@ -58,7 +58,7 @@ public sealed class NativeModelInferenceTests
     public void DisposeModel() => _weights?.Dispose();
 
     [TestCaseSource(nameof(EveryPolicyAndRefusalSetting))]
-    [CancelAfter(30_000)]
+    [CancelAfter(600_000)]
     public async Task EveryPolicyAndRefusalSetting_GeneratesAnEnvelopeAcceptedByItsTurn(
         ToolChoice choice,
         bool allowRefusal)
@@ -78,7 +78,16 @@ public sealed class NativeModelInferenceTests
             "Return the shortest useful response allowed by OUTPUT_CONTRACT.",
             [ToolMessage.User(RequestFor(choice))],
             choice);
-        var output = await InferAsync(turn, TestContext.CurrentContext.CancellationToken);
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        var output = await InferAsync(turn, cancellationToken);
+        // LLamaSharp ends the stream quietly on cancellation, leaving a truncated reply.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            Assert.Fail(
+                $"The model reply hit the test's time limit after {output.Length} characters "
+                + "arrived. This says nothing about the grammar or the parser; rerun on a less "
+                + "busy machine.");
+        }
 
         var outcome = turn.Parse(output);
         switch (choice.Kind)

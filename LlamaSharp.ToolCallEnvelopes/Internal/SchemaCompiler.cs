@@ -28,6 +28,10 @@ internal sealed class SchemaCompiler
     internal CompiledTool? Compile()
     {
         var before = _context.DiagnosticCount;
+        SchemaTextValidator.Validate(Tool.Parameters, _context);
+        if (_context.DiagnosticCount != before)
+            return null;
+
         var root = CompileNode(Tool.Parameters, string.Empty, depth: 1);
         if (root is not null && root.Kind != SchemaKind.Object)
         {
@@ -50,8 +54,15 @@ internal sealed class SchemaCompiler
             : new CompiledTool(Tool, root, _nextNodeId, _maximumDepth);
     }
 
+    private SchemaNode? CompileNodeOnFreshStack(JsonElement schema, string pointer, int depth) =>
+        StackGuard.RunOnFreshStack(() => CompileNode(schema, pointer, depth));
+
     private SchemaNode? CompileNode(JsonElement schema, string pointer, int depth)
     {
+        // Every schema recursion passes here, including nested $defs, which restart the depth.
+        if (!StackGuard.HasRoom)
+            return CompileNodeOnFreshStack(schema, pointer, depth);
+
         if (_compiledByPointer.TryGetValue(pointer, out var existing))
         {
             var deepestUse = depth + existing.InstanceDepth - 1;
@@ -394,7 +405,7 @@ internal sealed class SchemaCompiler
             schema,
             "maxLength",
             pointer,
-            Limits.MaxGeneratedStringCharacters);
+            int.MaxValue);
         var maximum = Math.Min(declaredMaximum, Limits.MaxGeneratedStringCharacters);
         if (minimum > maximum)
         {
@@ -404,18 +415,38 @@ internal sealed class SchemaCompiler
                 pointer);
         }
 
-        var effectiveEnumeration = enumeration
-            .Where((value, index) => ValidateStringLiteral(
-                value,
-                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index),
-                "enum"))
-            .Where(value =>
+        // A value outside the schema's own bounds can never be valid and is left out. A valid
+        // value that only the plan limit excludes is refused, so that nothing is dropped unseen.
+        var effectiveEnumeration = new List<JsonElement>();
+        var exceededLimit = false;
+        for (var index = 0; index < enumeration.Count; index++)
+        {
+            var value = enumeration[index];
+            if (value.ValueKind != JsonValueKind.String)
+                continue;
+
+            var text = value.GetString()!;
+            var length = text.EnumerateRunes().Count();
+            if (length < minimum || length > declaredMaximum)
+                continue;
+
+            if (length <= Limits.MaxGeneratedStringCharacters)
             {
-                var length = value.GetString()!.EnumerateRunes().Count();
-                return length >= minimum && length <= maximum;
-            })
-            .ToArray();
-        if (enumeration.Count > 0 && effectiveEnumeration.Length == 0)
+                effectiveEnumeration.Add(value);
+                continue;
+            }
+
+            exceededLimit = true;
+            AddOverLimit(
+                "enum",
+                text,
+                length,
+                nameof(ToolEnvelopeLimits.MaxGeneratedStringCharacters),
+                Limits.MaxGeneratedStringCharacters,
+                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
+        }
+
+        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
@@ -423,18 +454,25 @@ internal sealed class SchemaCompiler
                 pointer);
         }
 
-        if (constant is { ValueKind: JsonValueKind.String } stringConstant
-            && ValidateStringLiteral(
-                stringConstant,
-                JsonPointers.Property(pointer, "const"),
-                "const"))
+        if (constant is { ValueKind: JsonValueKind.String } stringConstant)
         {
-            var length = stringConstant.GetString()!.EnumerateRunes().Count();
-            if (length < minimum || length > maximum)
+            var text = stringConstant.GetString()!;
+            var length = text.EnumerateRunes().Count();
+            if (length < minimum || length > declaredMaximum)
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
                     "The const value does not satisfy the effective string length constraints.",
+                    JsonPointers.Property(pointer, "const"));
+            }
+            else if (length > Limits.MaxGeneratedStringCharacters)
+            {
+                AddOverLimit(
+                    "const",
+                    text,
+                    length,
+                    nameof(ToolEnvelopeLimits.MaxGeneratedStringCharacters),
+                    Limits.MaxGeneratedStringCharacters,
                     JsonPointers.Property(pointer, "const"));
             }
         }
@@ -448,7 +486,7 @@ internal sealed class SchemaCompiler
             Description = description,
             MinimumLength = minimum,
             MaximumLength = maximum,
-            EnumValues = Array.AsReadOnly(effectiveEnumeration),
+            EnumValues = effectiveEnumeration.AsReadOnly(),
             Constant = constant,
         };
     }
@@ -462,37 +500,52 @@ internal sealed class SchemaCompiler
         IReadOnlyList<JsonElement> enumeration,
         JsonElement? constant)
     {
-        var minimum = _keywords.ReadDecimal(schema, "minimum", pointer);
-        var maximum = _keywords.ReadDecimal(schema, "maximum", pointer);
-        if (minimum is not null && maximum is not null && minimum > maximum)
+        var minimum = _keywords.ReadBound(schema, "minimum", pointer, out var minimumText);
+        var maximum = _keywords.ReadBound(schema, "maximum", pointer, out var maximumText);
+        if (minimum is { } lower && maximum is { } upper && lower.CompareTo(upper) > 0)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"Numeric minimum {minimum} exceeds maximum {maximum}.",
+                $"Numeric minimum {minimumText} exceeds maximum {maximumText}.",
                 pointer);
         }
 
         var effectiveEnumeration = new List<JsonElement>();
-        foreach (var value in enumeration)
+        var exceededLimit = false;
+        for (var index = 0; index < enumeration.Count; index++)
         {
+            var value = enumeration[index];
             if (!SchemaKeywordReader.TryReadNumber(value, out var number)
-                || minimum is not null && number < minimum
-                || maximum is not null && number > maximum)
+                || IsOutside(number, minimum, maximum))
             {
                 continue;
             }
 
-            var normalized = NormalizeNumber(number);
-            if (normalized.GetRawText().Length <= Limits.MaxGeneratedNumberCharacters)
+            var normalized = NormalizeNumber(value);
+            var characters = normalized.GetRawText().Length;
+            if (characters <= Limits.MaxGeneratedNumberCharacters)
+            {
                 effectiveEnumeration.Add(normalized);
+                continue;
+            }
+
+            exceededLimit = true;
+            AddOverLimit(
+                "enum",
+                value.GetRawText(),
+                characters,
+                nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
+                Limits.MaxGeneratedNumberCharacters,
+                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
         }
 
-        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0)
+        // A list whose only problem is the decimal range was already refused for that.
+        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit
+            && !enumeration.All(SchemaKeywordReader.IsOutsideDecimalRange))
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "No enum value satisfies the numeric bounds and "
-                + $"MaxGeneratedNumberCharacters limit of {Limits.MaxGeneratedNumberCharacters}.",
+                "No enum value satisfies the numeric bounds.",
                 pointer);
         }
 
@@ -500,9 +553,8 @@ internal sealed class SchemaCompiler
         if (constant is { } numericConstant
             && SchemaKeywordReader.TryReadNumber(numericConstant, out var constantNumber))
         {
-            effectiveConstant = NormalizeNumber(constantNumber);
-            if (minimum is not null && constantNumber < minimum
-                || maximum is not null && constantNumber > maximum)
+            effectiveConstant = NormalizeNumber(numericConstant);
+            if (IsOutside(constantNumber, minimum, maximum))
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
@@ -513,11 +565,12 @@ internal sealed class SchemaCompiler
             var literalCharacters = effectiveConstant.Value.GetRawText().Length;
             if (literalCharacters > Limits.MaxGeneratedNumberCharacters)
             {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The shortest exact const representation uses {literalCharacters} "
-                    + "characters, but ToolEnvelopeLimits.MaxGeneratedNumberCharacters is "
-                    + $"{Limits.MaxGeneratedNumberCharacters}.",
+                AddOverLimit(
+                    "const",
+                    numericConstant.GetRawText(),
+                    literalCharacters,
+                    nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
+                    Limits.MaxGeneratedNumberCharacters,
                     JsonPointers.Property(pointer, "const"));
             }
         }
@@ -531,40 +584,58 @@ internal sealed class SchemaCompiler
             Description = description,
             Minimum = minimum,
             Maximum = maximum,
+            MinimumText = minimumText,
+            MaximumText = maximumText,
             EnumValues = effectiveEnumeration.AsReadOnly(),
             Constant = effectiveConstant,
         };
     }
 
-    private bool ValidateStringLiteral(
-        JsonElement value,
-        string literalPointer,
-        string constraintName)
-    {
-        if (value.ValueKind != JsonValueKind.String)
-            return false;
-        if (JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-            return true;
+    private static bool IsOutside(ExactNumber number, ExactNumber? minimum, ExactNumber? maximum) =>
+        minimum is { } lower && number.CompareTo(lower) < 0
+        || maximum is { } upper && number.CompareTo(upper) > 0;
 
+    private void AddOverLimit(
+        string constraintName,
+        string value,
+        int length,
+        string limitName,
+        int limit,
+        string literalPointer)
+    {
+        var preview = DiagnosticPreview.Create(value, Limits.MaxDiagnosticPreviewCharacters);
         _context.Add(
             ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-            $"The {constraintName} string is not a valid Unicode scalar sequence. "
-            + unicodeProblem,
+            $"The {constraintName} value '{preview}' needs {length} characters, but "
+            + $"ToolEnvelopeLimits.{limitName} is {limit}, so it could never be generated. Raise "
+            + "that limit in ToolEnvelopePlanOptions.Limits, or shorten the value.",
             literalPointer);
-        return false;
     }
 
-    private static JsonElement NormalizeNumber(decimal number)
+    // Every digit is kept: a number decimal holds exactly is written as decimal writes it,
+    // unless the schema author's own spelling is shorter.
+    private static JsonElement NormalizeNumber(JsonElement value)
+    {
+        var raw = value.GetRawText();
+        var exact = ExactNumber.Parse(raw);
+        var number = decimal.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
+        var shortest = ExactNumber.Parse(number.ToString(CultureInfo.InvariantCulture)) == exact
+            ? ShortestText(number)
+            : exact.ToJsonText();
+        if (raw.Length < shortest.Length)
+            return value.Clone();
+
+        using var document = JsonDocument.Parse(shortest);
+        return document.RootElement.Clone();
+    }
+
+    private static string ShortestText(decimal number)
     {
         var fixedOrGeneral = number.ToString("G29", CultureInfo.InvariantCulture);
         var scientific = number
             .ToString("0.############################E+0", CultureInfo.InvariantCulture)
             .Replace("E+", "E", StringComparison.Ordinal);
-        var shortest = scientific.Length < fixedOrGeneral.Length
-            ? scientific
-            : fixedOrGeneral;
-        using var document = JsonDocument.Parse(shortest);
-        return document.RootElement.Clone();
+        return scientific.Length < fixedOrGeneral.Length ? scientific : fixedOrGeneral;
     }
 
     private bool TryResolveReference(

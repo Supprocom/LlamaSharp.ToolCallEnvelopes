@@ -203,8 +203,14 @@ internal static class GrammarBuilder
                 + $" gap {Terminal("]")} gap {Terminal("}")}");
         }
 
+        private string EnsureSchemaRuleOnFreshStack(int toolIndex, SchemaNode schema) =>
+            StackGuard.RunOnFreshStack(() => EnsureSchemaRule(toolIndex, schema));
+
         private string EnsureSchemaRule(int toolIndex, SchemaNode schema)
         {
+            if (!StackGuard.HasRoom)
+                return EnsureSchemaRuleOnFreshStack(toolIndex, schema);
+
             var key = (toolIndex, schema.Id);
             if (_schemaRules.TryGetValue(key, out var existing))
                 return existing;

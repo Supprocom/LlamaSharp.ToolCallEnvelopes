@@ -152,26 +152,25 @@ internal sealed class SchemaKeywordReader
                 JsonPointers.Property(pointer, "enum"));
         }
 
+        // Indexed by value, so that even an enum far over the value limit is checked in one pass.
+        var firstIndexes = new Dictionary<(JsonValueKind, object?), int>();
         for (var index = 0; index < values.Length; index++)
         {
             if (!ValueMatchesKind(values[index], kind))
             {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The enum value does not match declared type {SchemaKinds.JsonName(kind)}.",
+                AddUnusableLiteral(
+                    "enum",
+                    values[index],
+                    kind,
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
             }
 
-            var duplicateIndex = Array.FindIndex(
-                values,
-                0,
-                index,
-                candidate => SchemaValidator.ValuesEqual(candidate, values[index]));
-            if (duplicateIndex >= 0)
+            if (LiteralKey(values[index]) is { } key
+                && !firstIndexes.TryAdd(key, index))
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    $"The enum value repeats the value at index {duplicateIndex}; enum values "
+                    $"The enum value repeats the value at index {firstIndexes[key]}; enum values "
                     + "must be unique.",
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
             }
@@ -180,6 +179,17 @@ internal sealed class SchemaKeywordReader
         return Array.AsReadOnly(values.Select(value => value.Clone()).ToArray());
     }
 
+    // Equal keys exactly where SchemaValidator.ValuesEqual holds; null equals nothing.
+    private static (JsonValueKind, object?)? LiteralKey(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Number => TryReadNumber(value, out var number)
+            ? (JsonValueKind.Number, number)
+            : null,
+        JsonValueKind.String => (JsonValueKind.String, value.GetString()),
+        JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null => (value.ValueKind, null),
+        _ => (value.ValueKind, value.GetRawText()),
+    };
+
     internal JsonElement? ReadConstant(JsonElement schema, SchemaKind kind, string pointer)
     {
         if (!schema.TryGetProperty("const", out var constant))
@@ -187,14 +197,46 @@ internal sealed class SchemaKeywordReader
 
         if (!ValueMatchesKind(constant, kind))
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"The const value does not match declared type {SchemaKinds.JsonName(kind)}.",
+            AddUnusableLiteral(
+                "const",
+                constant,
+                kind,
                 JsonPointers.Property(pointer, "const"));
         }
 
         return constant.Clone();
     }
+
+    private void AddUnusableLiteral(
+        string constraintName,
+        JsonElement value,
+        SchemaKind kind,
+        string literalPointer)
+    {
+        string message;
+        if (kind is SchemaKind.Integer or SchemaKind.Number && IsOutsideDecimalRange(value))
+        {
+            var preview = DiagnosticPreview.Create(
+                value.GetRawText(),
+                _context.Limits.MaxDiagnosticPreviewCharacters);
+            message = $"The {constraintName} value '{preview}' is outside the .NET decimal range "
+                      + "that numbers are limited to. Use a value inside that range, or declare "
+                      + "the property as a string.";
+        }
+        else
+        {
+            message = $"The {constraintName} value does not match declared type "
+                      + $"{SchemaKinds.JsonName(kind)}.";
+        }
+
+        _context.Add(
+            ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
+            message,
+            literalPointer);
+    }
+
+    internal static bool IsOutsideDecimalRange(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && !TryReadNumber(value, out _);
 
     internal void ValidateConstantAgainstEnumeration(
         JsonElement? constant,
@@ -202,6 +244,10 @@ internal sealed class SchemaKeywordReader
         string pointer)
     {
         if (constant is null || enumeration.Count == 0)
+            return;
+
+        // Already refused for its range; a number outside it equals no enum value.
+        if (IsOutsideDecimalRange(constant.Value))
             return;
 
         if (!enumeration.Any(value => SchemaValidator.ValuesEqual(value, constant.Value)))
@@ -336,7 +382,10 @@ internal sealed class SchemaKeywordReader
         if (!schema.TryGetProperty(propertyName, out var value))
             return defaultValue;
 
-        if (!value.TryGetInt32(out var number) || number < 0)
+        // TryGetInt32 throws on a value that is not a number.
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var number)
+            || number < 0)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
@@ -348,8 +397,13 @@ internal sealed class SchemaKeywordReader
         return number;
     }
 
-    internal decimal? ReadDecimal(JsonElement schema, string propertyName, string pointer)
+    internal ExactNumber? ReadBound(
+        JsonElement schema,
+        string propertyName,
+        string pointer,
+        out string? displayText)
     {
+        displayText = null;
         if (!schema.TryGetProperty(propertyName, out var value))
             return null;
 
@@ -362,6 +416,10 @@ internal sealed class SchemaKeywordReader
             return null;
         }
 
+        displayText = number.DisplayText(decimal.Parse(
+            value.GetRawText(),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture));
         return number;
     }
 
@@ -384,15 +442,12 @@ internal sealed class SchemaKeywordReader
         return unique;
     }
 
-    internal static bool TryReadNumber(JsonElement value, out decimal number)
+    // A number is admitted only inside the decimal range, and then read exactly.
+    internal static bool TryReadNumber(JsonElement value, out ExactNumber number)
     {
         number = default;
         return value.ValueKind == JsonValueKind.Number
-               && decimal.TryParse(
-                   value.GetRawText(),
-                   NumberStyles.Float,
-                   CultureInfo.InvariantCulture,
-                   out number);
+               && ExactNumber.TryParseInDecimalRange(value.GetRawText(), out number);
     }
 
     private static bool ValueMatchesKind(JsonElement value, SchemaKind kind) => kind switch
@@ -400,8 +455,7 @@ internal sealed class SchemaKeywordReader
         SchemaKind.Object => value.ValueKind == JsonValueKind.Object,
         SchemaKind.Array => value.ValueKind == JsonValueKind.Array,
         SchemaKind.String => value.ValueKind == JsonValueKind.String,
-        SchemaKind.Integer => TryReadNumber(value, out var number)
-                              && decimal.Truncate(number) == number,
+        SchemaKind.Integer => TryReadNumber(value, out var number) && number.IsInteger,
         SchemaKind.Number => TryReadNumber(value, out _),
         SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         SchemaKind.Null => value.ValueKind == JsonValueKind.Null,

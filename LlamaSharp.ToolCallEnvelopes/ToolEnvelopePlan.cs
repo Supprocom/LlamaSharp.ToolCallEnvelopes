@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -110,6 +112,7 @@ public sealed class ToolEnvelopePlan
 
         try
         {
+            EnsureUtf8Arguments(arguments);
             if (!TryCreateCall(index, name, arguments, "/arguments", out var call, out var error))
                 throw new ToolEnvelopeException(error!);
             return call!;
@@ -123,6 +126,24 @@ public sealed class ToolEnvelopePlan
                 + "this plan will retain an independent validated copy.",
                 nameof(arguments),
                 exception);
+        }
+    }
+
+    private void EnsureUtf8Arguments(JsonElement arguments)
+    {
+        // An undefined element has no text; TryCreateCall rejects its kind.
+        if (arguments.ValueKind == JsonValueKind.Undefined)
+            return;
+
+        var raw = JsonMarshal.GetRawUtf8Value(arguments);
+        if (!Utf8.IsValid(raw))
+        {
+            throw new ToolEnvelopeException(Error(
+                ToolEnvelopeErrorCode.InvalidArguments,
+                "Expected tool arguments encoded as valid UTF-8, but the supplied JSON contains "
+                + "invalid bytes. Re-encode the persisted arguments as UTF-8 and parse them again.",
+                "/arguments",
+                Encoding.UTF8.GetString(raw)));
         }
     }
 
@@ -341,33 +362,8 @@ public sealed class ToolEnvelopePlan
         }
     }
 
-    internal string CreateDiagnosticPreview(string payload)
-    {
-        var maximum = Options.Limits.MaxDiagnosticPreviewCharacters;
-        var escaped = new StringBuilder(Math.Min(payload.Length, maximum));
-        foreach (var character in payload)
-        {
-            var replacement = character switch
-            {
-                '\b' => "\\b",
-                '\f' => "\\f",
-                '\n' => "\\n",
-                '\r' => "\\r",
-                '\t' => "\\t",
-                _ when char.IsControl(character) => $"\\u{(int)character:X4}",
-                _ => null,
-            };
-            var required = replacement?.Length ?? 1;
-            if (escaped.Length + required > maximum)
-                break;
-            if (replacement is null)
-                escaped.Append(character);
-            else
-                escaped.Append(replacement);
-        }
-
-        return escaped.ToString();
-    }
+    internal string CreateDiagnosticPreview(string payload) =>
+        DiagnosticPreview.Create(payload, Options.Limits.MaxDiagnosticPreviewCharacters);
 
     private static string RawTextOrEmpty(JsonElement value) =>
         value.ValueKind == JsonValueKind.Undefined ? string.Empty : value.GetRawText();

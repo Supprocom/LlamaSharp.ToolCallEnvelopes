@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -78,12 +77,25 @@ internal static class SemanticPromptBuilder
         return output.ToString();
     }
 
+    private static void AppendPropertiesOnFreshStack(
+        StringBuilder output,
+        SchemaNode node,
+        string path,
+        bool ancestorsRequired) =>
+        StackGuard.RunOnFreshStack(() => AppendProperties(output, node, path, ancestorsRequired));
+
     private static void AppendProperties(
         StringBuilder output,
         SchemaNode node,
         string path,
         bool ancestorsRequired)
     {
+        if (!StackGuard.HasRoom)
+        {
+            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired);
+            return;
+        }
+
         if (node.Kind != SchemaKind.Object)
             return;
 
@@ -169,10 +181,10 @@ internal static class SemanticPromptBuilder
                 break;
             case SchemaKind.Integer:
             case SchemaKind.Number:
-                if (node.Minimum is not null)
-                    output.Append(", min ").Append(node.Minimum.Value.ToString(CultureInfo.InvariantCulture));
-                if (node.Maximum is not null)
-                    output.Append(", max ").Append(node.Maximum.Value.ToString(CultureInfo.InvariantCulture));
+                if (node.MinimumText is not null)
+                    output.Append(", min ").Append(node.MinimumText);
+                if (node.MaximumText is not null)
+                    output.Append(", max ").Append(node.MaximumText);
                 break;
         }
 
@@ -181,8 +193,19 @@ internal static class SemanticPromptBuilder
         output.AppendLine();
     }
 
-    private static string NodeKind(SchemaNode node) =>
-        node.Kind == SchemaKind.Array && node.Items is { } items
-            ? $"array of {NodeKind(items)}"
-            : SchemaKinds.JsonName(node.Kind);
+    // A loop, so that describing arrays nested n deep does not copy the inner text n times.
+    private static string NodeKind(SchemaNode node)
+    {
+        var arrays = 0;
+        while (node.Kind == SchemaKind.Array && node.Items is { } items)
+        {
+            arrays++;
+            node = items;
+        }
+
+        return new StringBuilder()
+            .Insert(0, "array of ", arrays)
+            .Append(SchemaKinds.JsonName(node.Kind))
+            .ToString();
+    }
 }

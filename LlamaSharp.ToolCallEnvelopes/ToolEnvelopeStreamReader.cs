@@ -262,6 +262,19 @@ public sealed class ToolEnvelopeStreamReader
                 preview.Append(suffix[index]);
         }
 
+        // Never end on the high half of a surrogate pair whose low half was cut off.
+        var next = preview.Length < _raw.Length + (suffix?.Length ?? 0)
+            ? preview.Length < _raw.Length
+                ? _raw[preview.Length]
+                : suffix![preview.Length - _raw.Length]
+            : '\0';
+        if (preview.Length > 0
+            && char.IsHighSurrogate(preview[^1])
+            && char.IsLowSurrogate(next))
+        {
+            preview.Length--;
+        }
+
         return preview.ToString();
     }
 
