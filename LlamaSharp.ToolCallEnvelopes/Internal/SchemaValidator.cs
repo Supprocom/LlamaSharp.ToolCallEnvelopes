@@ -136,7 +136,8 @@ internal static class SchemaValidator
             {
                 violation = new SchemaViolation(
                     propertyPointer,
-                    $"Property '{property.Name}' is repeated.");
+                    $"Property '{property.Name}' is repeated.",
+                    ToolEnvelopeErrorCode.DuplicateProperty);
                 return false;
             }
 

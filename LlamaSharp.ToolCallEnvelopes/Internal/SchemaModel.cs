@@ -66,7 +66,10 @@ internal sealed record CompiledTool(
     int SchemaRuleCount,
     int MaximumSchemaDepth);
 
-internal sealed record SchemaViolation(string JsonPointer, string Message);
+internal sealed record SchemaViolation(
+    string JsonPointer,
+    string Message,
+    ToolEnvelopeErrorCode Code = ToolEnvelopeErrorCode.SchemaViolation);
 
 internal static class JsonPointers
 {

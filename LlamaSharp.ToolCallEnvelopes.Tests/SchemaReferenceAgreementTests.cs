@@ -98,7 +98,7 @@ public sealed class SchemaReferenceAgreementTests
 
         turn.TryParse(raw, out _, out var error).Should().BeFalse();
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        error!.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
         error.JsonPointer.Should().Be("/tool_calls/0/arguments/city");
     }
 }
