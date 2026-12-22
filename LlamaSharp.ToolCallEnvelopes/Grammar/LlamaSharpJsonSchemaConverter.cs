@@ -1347,7 +1347,9 @@ public static class LlamaSharpJsonSchemaConverter
         private static int? TryGetInt(JsonElement schema, string name)
         {
             if (!schema.TryGetProperty(name, out var el)) return null;
-            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var v)) return v;
+            // 1.0 is the whole number 1.
+            if (JsonNumbers.TryGetWhole(el, out var v) && v is >= int.MinValue and <= int.MaxValue)
+                return (int)v;
             return null;
         }
 

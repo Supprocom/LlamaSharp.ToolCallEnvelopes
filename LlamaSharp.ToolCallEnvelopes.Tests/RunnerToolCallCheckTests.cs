@@ -178,6 +178,22 @@ public sealed class RunnerToolCallCheckTests
         dispatched.Should().BeEmpty();
     }
 
+    [TestCase("1", true)]
+    [TestCase("3", true)]
+    [TestCase("4", false)]
+    public async Task RangeWrittenWithAFraction_IsChecked(string value, bool allowed)
+    {
+        const string schema =
+            """{"type":"object","properties":{"n":{"type":"integer","minimum":1.0,"maximum":3.0}},"required":["n"]}""";
+
+        var (result, dispatched) = await Run(Calls(("a", "{\"n\":" + value + "}")), null, Tool(schema, "a"));
+
+        result.Success.Should().Be(allowed);
+        dispatched.Should().HaveCount(allowed ? 1 : 0);
+        if (!allowed)
+            result.Error!.Code.Should().Be("SchemaViolation");
+    }
+
     [Test]
     public async Task ArgumentsAreNotCheckedWithoutStrictTools()
     {

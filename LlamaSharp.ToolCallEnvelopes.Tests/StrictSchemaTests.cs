@@ -82,6 +82,7 @@ public sealed partial class StrictSchemaTests
     [TestCase("""{"type":"string","maxLength":1e1}""", "char{0,10}")]
     [TestCase("""{"type":"array","maxItems":3.0}""", "){0,2}")]
     [TestCase("""{"type":"integer","minimum":1,"maximum":3}""", "\"1\" | \"2\" | \"3\"")]
+    [TestCase("""{"type":"integer","minimum":1.0,"maximum":3.0}""", "\"1\" | \"2\" | \"3\"")]
     public void WholeNumberLimit_IsEnforced(string schema, string rule)
     {
         Unsupported(schema).Should().BeEmpty();
