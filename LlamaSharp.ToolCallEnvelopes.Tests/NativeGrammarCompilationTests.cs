@@ -135,6 +135,20 @@ public sealed class NativeGrammarCompilationTests
     }
 
     [Test]
+    public void LineSeparatorsInLiterals_CompileInLlamaCpp(
+        [Values("const", "enum")] string keyword,
+        [Values('\u2028', '\u2029', '\u0085')] char separator)
+    {
+        var turn = GrammarLineSeparatorTests.Turn(keyword, $"a{separator}b");
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
+
+        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
+
+        chain.Count.Should().Be(1);
+        chain.GetName(0).Should().Contain("grammar");
+    }
+
+    [Test]
     public void NativePolicyMatrix_CoversEveryLegalCombinationExactlyOnce()
     {
         var cases = EveryLegalPolicyGrammar.ToArray();

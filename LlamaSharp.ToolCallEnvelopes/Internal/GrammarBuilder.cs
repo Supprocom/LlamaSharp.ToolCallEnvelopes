@@ -97,28 +97,29 @@ internal static class GrammarBuilder
 
             AddSharedRules();
             var output = new StringBuilder();
-            output.Append("root ::= ").AppendJoin(" | ", rootAlternatives).AppendLine();
+            // Line ends are written one by one: a literal may hold U+2028, U+2029 or U+0085.
+            output.Append("root ::= ").AppendJoin(" | ", rootAlternatives).Append('\n');
             foreach (var (name, body) in _rules)
-                output.Append(name).Append(" ::= ").Append(body).AppendLine();
+                output.Append(name).Append(" ::= ").Append(body).Append('\n');
 
             if (_usesJsonCharacter)
             {
-                output.AppendLine(
+                output.Append(
                     "json-char ::= [^\"\\\\\\x00-\\x1F] "
                     + "| \"\\\\\" ( \"\\\"\" | \"\\\\\" | \"/\" | \"b\" | \"f\" | \"n\" | \"r\" | \"t\" ) "
-                    + "| unicode-bmp | unicode-pair");
-                output.AppendLine(
+                    + "| unicode-bmp | unicode-pair\n");
+                output.Append(
                     "unicode-bmp ::= \"\\\\\" \"u\" "
                     + "( [0-9a-cA-C] hex hex hex | [dD] [0-7] hex hex "
-                    + "| [e-fE-F] hex hex hex )");
-                output.AppendLine(
+                    + "| [e-fE-F] hex hex hex )\n");
+                output.Append(
                     "unicode-pair ::= \"\\\\\" \"u\" [dD] [89aAbB] hex hex "
-                    + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex");
-                output.AppendLine("hex ::= [0-9a-fA-F]");
+                    + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex\n");
+                output.Append("hex ::= [0-9a-fA-F]\n");
             }
 
-            output.AppendLine("gap ::= [ \\t]?");
-            return output.ToString().ReplaceLineEndings("\n");
+            output.Append("gap ::= [ \\t]?\n");
+            return output.ToString();
         }
 
         private void AddSharedRules()
