@@ -228,13 +228,17 @@ internal sealed class ManagedToolRun
 
         _cancellationToken.ThrowIfCancellationRequested();
 
-        if (observerFailure is not null)
-            return new AttemptResult.Failed(observerFailure);
-
-        // An early error means we cancelled the inference ourselves, so a stream that ends its
-        // closing with a cancellation is only answering that.
-        if (earlyError is not null && closingException is OperationCanceledException)
+        // An early error or a failed observer means we cancelled the inference ourselves, so a
+        // stream that ends its closing with a cancellation is only answering that.
+        var weCancelled = earlyError is not null || observerFailure is not null;
+        if (weCancelled && closingException is OperationCanceledException)
             closingException = null;
+
+        if (observerFailure is not null)
+        {
+            return new AttemptResult.Failed(
+                AddStopFailures(observerFailure, position, readingException, closingException));
+        }
 
         var inferenceException = readingException ?? closingException;
         if (inferenceException is not null)
@@ -262,6 +266,38 @@ internal sealed class ManagedToolRun
         return reader.TryComplete(out var outcome, out var error)
             ? new AttemptResult.Accepted(outcome)
             : new AttemptResult.Rejected(error, reader.RawOutput);
+    }
+
+    // After a failed observer, what is thrown while reading comes from cancelling the inference.
+    private ToolRunResult.Failed AddStopFailures(
+        ToolRunResult.Failed observerFailure,
+        RunPosition position,
+        Exception? cancellingException,
+        Exception? closingException)
+    {
+        if (cancellingException is null && closingException is null)
+            return observerFailure;
+
+        var message = observerFailure.Failure.Message;
+        if (cancellingException is not null)
+        {
+            message += ToolRunFailureMessages.CancellingAlsoFailed(
+                cancellingException,
+                ExceptionDetail(cancellingException));
+        }
+
+        if (closingException is not null)
+        {
+            message += ToolRunFailureMessages.ClosingAlsoFailed(
+                closingException,
+                ExceptionDetail(closingException));
+        }
+
+        return Fail(
+            ToolRunFailureCode.ObserverFailed,
+            message,
+            position,
+            exception: observerFailure.Failure.Exception);
     }
 
     private async Task<ToolRunResult.Failed?> DispatchAsync(

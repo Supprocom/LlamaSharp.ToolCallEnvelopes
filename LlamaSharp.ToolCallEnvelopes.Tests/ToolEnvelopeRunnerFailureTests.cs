@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
 [TestFixture]
@@ -327,8 +329,65 @@ public sealed class ToolEnvelopeRunnerFailureTests
         failed.Failure.Code.Should().Be(ToolRunFailureCode.ObserverFailed);
         failed.Failure.Exception.Should().BeOfType<TestAdapterException>()
             .Which.Message.Should().Be("observer-primary");
+        failed.Failure.Message.Should().Contain("observer-primary")
+            .And.Contain("Closing its stream then also failed (TestAdapterException: dispose).");
         enumerable.WasDisposed.Should().BeTrue();
         enumerable.DisposalSawCancellation.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task RunAsync_NamesWhatCancellingThrewAfterAnObserverFailure()
+    {
+        var result = await RunWithAFailingObserver(
+            (_, token) => FailsWhenCancelled(token));
+
+        var failed = result.Should().BeOfType<ToolRunResult.Failed>().Which;
+        failed.Failure.Code.Should().Be(ToolRunFailureCode.ObserverFailed);
+        failed.Failure.Exception.Should().BeOfType<TestAdapterException>()
+            .Which.Message.Should().Be("observer-primary");
+        failed.Failure.Message.Should().Contain("observer-primary")
+            .And.Contain("Cancelling its inference then also failed")
+            .And.Contain("cancel-registration");
+    }
+
+    [Test]
+    public async Task RunAsync_TakesACancelledClosingAfterAnObserverFailureAsTheAnswer()
+    {
+        var plain = new ThrowingAsyncEnumerable("{\"text\":\"done\"}");
+        var cancelled = new ThrowingAsyncEnumerable(
+            "{\"text\":\"done\"}",
+            disposeFailure: new OperationCanceledException());
+
+        var expected = await RunWithAFailingObserver((_, _) => plain);
+        var actual = await RunWithAFailingObserver((_, _) => cancelled);
+
+        actual.Should().BeOfType<ToolRunResult.Failed>().Which.Failure.Message.Should().Be(
+            expected.Should().BeOfType<ToolRunResult.Failed>().Which.Failure.Message);
+        cancelled.DisposalSawCancellation.Should().BeTrue();
+    }
+
+    private static Task<ToolRunResult> RunWithAFailingObserver(
+        Func<ToolEnvelopeTurn, CancellationToken, IAsyncEnumerable<string>> run) =>
+        ToolEnvelopeRunner.RunAsync(
+            new QueueExecutor(run),
+            TestCatalog.Plan(),
+            "Answer.",
+            [ToolMessage.User("Hello")],
+            (_, _) => ValueTask.FromResult("{}"),
+            new ToolRunOptions
+            {
+                Observer = (update, _) => update is ToolRunEvent.AssistantTextDelta
+                    ? throw new TestAdapterException("observer-primary")
+                    : ValueTask.CompletedTask,
+            });
+
+    private static async IAsyncEnumerable<string> FailsWhenCancelled(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using var registration = cancellationToken.Register(
+            () => throw new TestAdapterException("cancel-registration"));
+        yield return "{\"text\":\"done\"}";
+        await Task.Yield();
     }
 
     [TestCase("null-stream")]

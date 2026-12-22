@@ -26,6 +26,9 @@ internal static class ToolRunFailureMessages
         + "its stream cleanly; then repair the adapter, retry with backpressure, or replace the "
         + "model session.";
 
+    internal static string CancellingAlsoFailed(Exception exception, string exceptionDetail) =>
+        $" Cancelling its inference then also failed ({exception.GetType().Name}: {exceptionDetail}).";
+
     internal static string ClosingAlsoFailed(Exception exception, string exceptionDetail) =>
         $" Closing its stream then also failed ({exception.GetType().Name}: {exceptionDetail}).";
 
