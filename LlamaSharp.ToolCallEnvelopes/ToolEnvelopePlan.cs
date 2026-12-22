@@ -266,11 +266,13 @@ public sealed class ToolEnvelopePlan
 
         if (repair is not null)
         {
-            prompt.Add(ToolMessage.RawAssistant(repair.InvalidOutputPreview));
+            prompt.Add(ToolMessage.RawAssistant(
+                CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview)));
             prompt.Add(ToolMessage.PackageUser(
                 "RETRY_DATA\n"
                 + $"error_code={repair.Error.Code}\n"
-                + $"json_pointer={CreateDiagnosticPreview(repair.Error.JsonPointer)}\n"
+                + $"json_pointer={CanonicalJson.EscapeForPrompt(
+                    CreateDiagnosticPreview(repair.Error.JsonPointer))}\n"
                 + $"message={CanonicalJson.SerializeString(
                     CreateDiagnosticPreview(repair.Error.Message))}\n"
                 + "END_RETRY_DATA\n"
