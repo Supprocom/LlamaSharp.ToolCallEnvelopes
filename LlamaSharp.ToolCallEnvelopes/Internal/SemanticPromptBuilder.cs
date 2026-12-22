@@ -180,8 +180,19 @@ internal static class SemanticPromptBuilder
         output.AppendLine();
     }
 
-    private static string NodeKind(SchemaNode node) =>
-        node.Kind == SchemaKind.Array && node.Items is { } items
-            ? $"array of {NodeKind(items)}"
-            : SchemaKinds.JsonName(node.Kind);
+    // A loop, so that describing arrays nested n deep does not copy the inner text n times.
+    private static string NodeKind(SchemaNode node)
+    {
+        var arrays = 0;
+        while (node.Kind == SchemaKind.Array && node.Items is { } items)
+        {
+            arrays++;
+            node = items;
+        }
+
+        return new StringBuilder()
+            .Insert(0, "array of ", arrays)
+            .Append(SchemaKinds.JsonName(node.Kind))
+            .ToString();
+    }
 }
