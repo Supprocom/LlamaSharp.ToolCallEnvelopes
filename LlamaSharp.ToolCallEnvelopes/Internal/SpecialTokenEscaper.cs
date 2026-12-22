@@ -16,14 +16,23 @@ internal sealed class SpecialTokenEscaper
             _tokens = SearchValues.Create(tokens.ToArray(), StringComparison.Ordinal);
     }
 
-    internal string InText(string text) => Escape(text, insideStringsOnly: false);
+    internal string InText(string text) => Escape(text, insideStringsOnly: false, text.Length);
 
     // For JSON text, or lines of plain text whose quotes all belong to serialized strings. Only
     // characters inside a string are written as escapes and no escape is cut, so every value
     // stays equal.
-    internal string InJson(string text) => Escape(text, insideStringsOnly: true);
+    internal string InJson(string text) => Escape(text, insideStringsOnly: true, text.Length);
 
-    private string Escape(string text, bool insideStringsOnly)
+    // The same two for data that fixed text follows: a token that starts in the data and runs on
+    // into that text is found too. Both return the data and the text after it.
+    internal string InTextBefore(string data, string after) =>
+        Escape(data + after, insideStringsOnly: false, data.Length);
+
+    internal string InJsonBefore(string data, string after) =>
+        Escape(data + after, insideStringsOnly: true, data.Length);
+
+    // Only a token that starts before dataEnd counts.
+    private string Escape(string text, bool insideStringsOnly, int dataEnd)
     {
         var found = Find(text, 0);
         if (found < 0)
@@ -33,7 +42,7 @@ internal sealed class SpecialTokenEscaper
         var copied = 0;
         var position = 0;
         var inString = false;
-        for (; found >= 0; found = Find(text, found + 1))
+        for (; found >= 0 && found < dataEnd; found = Find(text, found + 1))
         {
             if (insideStringsOnly)
             {

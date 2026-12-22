@@ -271,15 +271,15 @@ public sealed class ToolEnvelopePlan
         {
             prompt.Add(ToolMessage.RawAssistant(_escaper.InText(
                 CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview))));
+            // Built from the end, so that each search sees all that follows its data.
+            var message = _escaper.InJsonBefore(
+                CanonicalJson.SerializeString(CreateDiagnosticPreview(repair.Error.Message)),
+                "\nEND_RETRY_DATA\nReturn one new object that follows OUTPUT_CONTRACT.");
+            var pointer = _escaper.InTextBefore(
+                CanonicalJson.EscapeForPrompt(CreateDiagnosticPreview(repair.Error.JsonPointer)),
+                "\nmessage=" + message);
             prompt.Add(ToolMessage.PackageUser(
-                "RETRY_DATA\n"
-                + $"error_code={repair.Error.Code}\n"
-                + $"json_pointer={_escaper.InText(CanonicalJson.EscapeForPrompt(
-                    CreateDiagnosticPreview(repair.Error.JsonPointer)))}\n"
-                + $"message={_escaper.InJson(CanonicalJson.SerializeString(
-                    CreateDiagnosticPreview(repair.Error.Message)))}\n"
-                + "END_RETRY_DATA\n"
-                + "Return one new object that follows OUTPUT_CONTRACT."));
+                $"RETRY_DATA\nerror_code={repair.Error.Code}\njson_pointer={pointer}"));
         }
 
         var readOnlyPrompt = prompt.AsReadOnly();

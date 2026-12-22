@@ -142,6 +142,40 @@ public sealed class SpecialTokenTests
     }
 
     [Test]
+    public async Task ATokenThatRunsFromThePointerIntoTheNextLine_IsEscaped()
+    {
+        const string token = "x\nmessage=";
+
+        var retry = await RetryData([token]);
+
+        retry.Should().NotContain(token).And.Contain("json_pointer=/a\\u0078\nmessage=");
+    }
+
+    [Test]
+    public async Task ATokenThatRunsFromTheMessageIntoTheNextLine_IsEscaped()
+    {
+        var plain = await RetryData([]);
+        var end = plain.IndexOf("\"\nEND_RETRY_DATA", StringComparison.Ordinal);
+        var token = plain.Substring(end - 1, "x\"\nEND".Length);
+
+        var retry = await RetryData([token]);
+
+        retry.Should().NotContain(token);
+    }
+
+    private static async Task<string> RetryData(string[] tokens)
+    {
+        var executor = new QueueExecutor("{\"ax\":1}", "{\"text\":\"done\"}");
+        await ToolEnvelopeRunner.RunAsync(
+            executor,
+            Plan(tokens, TestCatalog.Weather()),
+            "Answer.",
+            [ToolMessage.User("Hello")],
+            (_, _) => ValueTask.FromResult("{}"));
+        return executor.Turns[1].Prompt[^1].Content;
+    }
+
+    [Test]
     public void AnEmptyList_ChangesNothingAndAFilledOneChangesTheFingerprint()
     {
         var tool = TestCatalog.Weather();
