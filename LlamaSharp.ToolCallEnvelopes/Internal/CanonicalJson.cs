@@ -57,6 +57,8 @@ internal static class CanonicalJson
             writer.WriteEndObject();
         });
 
+    internal static string SerializeValue(JsonElement value) => Write(value.WriteTo);
+
     // The encoder alone needs no reflection, so this also works in trimmed and native apps.
     internal static string SerializeString(string value) =>
         "\"" + JavaScriptEncoder.Default.Encode(value) + "\"";
