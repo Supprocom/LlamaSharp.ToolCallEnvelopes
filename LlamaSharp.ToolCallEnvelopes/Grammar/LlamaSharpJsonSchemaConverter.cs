@@ -140,6 +140,16 @@ public static class LlamaSharpJsonSchemaConverter
         return types;
     }
 
+    // No type, but keywords that only say something about an object. It is
+    // then treated as one, as the root of a tool's parameters is.
+    private static bool IsUntypedObject(JsonElement schema) =>
+        !schema.TryGetProperty("type", out _)
+        && (schema.TryGetProperty("properties", out _)
+            || schema.TryGetProperty("required", out _)
+            || schema.TryGetProperty("additionalProperties", out _))
+        && !NumberKeywords.Concat(StringKeywords).Concat(ArrayKeywords)
+            .Any(keyword => schema.TryGetProperty(keyword, out _));
+
     private static bool HasType(JsonElement value, string type) => type switch
     {
         "object" => value.ValueKind == JsonValueKind.Object,
@@ -631,6 +641,9 @@ public static class LlamaSharpJsonSchemaConverter
 
                 TrackUnsupported($"{pointer}/type (invalid kind)");
             }
+
+            if (IsUntypedObject(schema))
+                return VisitTyped(schema, "object", pointer, hint);
 
             // No type, no composition, no enum → any JSON value.
             TrackUnhandled(schema, pointer, AllKeywords, []);

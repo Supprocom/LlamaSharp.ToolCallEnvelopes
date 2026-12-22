@@ -117,6 +117,32 @@ public sealed partial class StrictSchemaTests
         Grammar(schema).Should().Contain("::= \"{\" ws \"}\"");
     }
 
+    [TestCase("""{"type":"object","properties":{"v":{"minLength":1}}}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"items":{"type":"string"}}}}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"properties":{"a":{"type":"string"}},"maxLength":2}}}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"minProperties":1}}}""")]
+    public void TypedKeywordWithoutAType_IsRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [Test]
+    public void NestedPropertiesWithoutAType_AreWrittenAsAnObject()
+    {
+        const string schema =
+            """{"type":"object","properties":{"v":{"properties":{"inner":{"type":"integer"}},"required":["inner"]}}}""";
+
+        Unsupported(schema).Should().BeEmpty();
+        Grammar(schema).Should().Contain("inner");
+    }
+
+    [TestCase("""{"type":"object","properties":{"v":{}}}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"description":"anything","x-hint":1}}}""")]
+    public void SchemaWithoutRules_StillAllowsAnyValue(string schema)
+    {
+        Unsupported(schema).Should().BeEmpty();
+    }
+
     [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
     [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
     [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
