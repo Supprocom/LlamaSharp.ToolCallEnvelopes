@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace LlamaSharp.ToolCallEnvelopes;
 
 /// <summary>
@@ -45,6 +47,41 @@ public static class LlamaSharpStringFormatGrammars
         "hostname" => Hostname,
         _ => null,
     };
+
+    // The same shapes as the grammars below, to check a value with.
+    internal static Regex? TryGetRegex(string format) => format switch
+    {
+        "uuid" => UuidShape,
+        "email" => EmailShape,
+        "date" => DateShape,
+        "date-time" => DateTimeShape,
+        "time" => TimeShape,
+        "ipv4" => Ipv4Shape,
+        "uri" or "uri-reference" => UriShape,
+        "hostname" => HostnameShape,
+        _ => null,
+    };
+
+    private const string Day = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+    private const string Clock = @"[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?";
+    private const string Zone = "(Z|[+-][0-9]{2}:[0-9]{2})";
+    private const string EmailLabel = "[A-Za-z0-9][A-Za-z0-9-]*";
+    private const string HostLabel = "[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?";
+
+    private static readonly Regex UuidShape = Whole(
+        $"{Hex}{{8}}-{Hex}{{4}}-{Hex}{{4}}-{Hex}{{4}}-{Hex}{{12}}");
+    private static readonly Regex EmailShape = Whole(
+        "[A-Za-z0-9._%+-]+@" + EmailLabel + @"(\." + EmailLabel + ")+");
+    private static readonly Regex DateShape = Whole(Day);
+    private static readonly Regex TimeShape = Whole(Clock + Zone + "?");
+    private static readonly Regex DateTimeShape = Whole(Day + "T" + Clock + Zone);
+    private static readonly Regex Ipv4Shape = Whole(@"[0-9]{1,3}(\.[0-9]{1,3}){3}");
+    private static readonly Regex UriShape = Whole(@"[A-Za-z][A-Za-z0-9+.-]*:[^""\\]+");
+    private static readonly Regex HostnameShape = Whole(HostLabel + @"(\." + HostLabel + ")*");
+
+    private static Regex Whole(string body) => new(
+        @"\A(?:" + body + @")\z",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     // 8-4-4-4-12 hex groups, RFC 4122 shape (no version/variant check).
     private static readonly Fragment Uuid = new(

@@ -117,7 +117,7 @@ public static class LlamaSharpJsonSchemaConverter
     }
 
     // Empty when no type is declared, or not as a string or array of strings.
-    private static List<string> DeclaredTypes(JsonElement schema)
+    internal static List<string> DeclaredTypes(JsonElement schema)
     {
         var types = new List<string>();
         if (!schema.TryGetProperty("type", out var type))
@@ -142,7 +142,7 @@ public static class LlamaSharpJsonSchemaConverter
 
     // No type, but keywords that only say something about an object. It is
     // then treated as one, as the root of a tool's parameters is.
-    private static bool IsUntypedObject(JsonElement schema) =>
+    internal static bool IsUntypedObject(JsonElement schema) =>
         !schema.TryGetProperty("type", out _)
         && (schema.TryGetProperty("properties", out _)
             || schema.TryGetProperty("required", out _)
@@ -188,7 +188,7 @@ public static class LlamaSharpJsonSchemaConverter
     // allOf shallow merge — only for the common "object with combined
     // properties/required" pattern. Null when it cannot be merged; whatever a
     // merge would lose is given to track.
-    private static JsonElement? TryMergeAllOf(JsonElement allOfEl, string pointer, Action<string> track)
+    internal static JsonElement? TryMergeAllOf(JsonElement allOfEl, string pointer, Action<string> track)
     {
         var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var required = new HashSet<string>(StringComparer.Ordinal);

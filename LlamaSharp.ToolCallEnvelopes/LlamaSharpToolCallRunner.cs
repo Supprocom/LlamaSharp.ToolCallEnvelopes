@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json;
 using System.Diagnostics;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -420,6 +421,10 @@ public static class LlamaSharpToolCallRunner
             try
             {
                 result = streamParser.Complete();
+                // Every call is checked before any is carried out. The grammar
+                // cannot be relied on to have been applied.
+                if (result.Kind == ToolEnvelopeResultMode.ToolCalls)
+                    CheckToolCalls(result.ToolCalls, turnToolChoice, options, tools, raw.ToString());
             }
             catch (LlamaSharpToolEnvelopeException ex)
             {
@@ -496,6 +501,50 @@ public static class LlamaSharpToolCallRunner
             "$",
             repairCount,
             lastInvalidOutput));
+    }
+
+    private static void CheckToolCalls(
+        IReadOnlyList<ToolCall> calls,
+        ToolChoice choice,
+        LlamaSharpToolRunOptions options,
+        IReadOnlyList<ToolDefinition> tools,
+        string payload)
+    {
+        LlamaSharpToolEnvelopeException Refuse(string code, string message, string path) =>
+            new(code, message, payload, path);
+
+        if (choice.Mode == ToolChoiceMode.None)
+            throw Refuse("ToolCallsNotAllowed", "Tool calls are not allowed in this turn.", "$.tool_calls");
+        if (calls.Count > 1 && (!options.ParallelToolCalls || choice.Mode == ToolChoiceMode.Named))
+            throw Refuse("TooManyToolCalls", "Only one tool call is allowed in this turn.", "$.tool_calls");
+
+        for (var index = 0; index < calls.Count; index++)
+        {
+            var call = calls[index];
+            var path = $"$.tool_calls[{index}]";
+            if (choice.Mode == ToolChoiceMode.Named
+                && !string.Equals(call.Name, choice.NamedFunction, StringComparison.Ordinal))
+            {
+                throw Refuse("WrongTool", $"Only tool '{choice.NamedFunction}' may be called.", $"{path}.name");
+            }
+
+            var tool = tools.FirstOrDefault(
+                candidate => string.Equals(candidate.Name, call.Name, StringComparison.Ordinal));
+            if (tool is null)
+                throw Refuse("UnknownTool", $"There is no tool named '{call.Name}'.", $"{path}.name");
+
+            if (!options.StrictTools)
+                continue;
+
+            using var arguments = JsonDocument.Parse(call.ArgumentsJson);
+            if (!ToolArgumentValidator.TryValidate(tool.ParametersSchema, arguments.RootElement, out var below))
+            {
+                throw Refuse(
+                    "SchemaViolation",
+                    $"The arguments do not match the schema of tool '{call.Name}'.",
+                    $"{path}.arguments{below}");
+            }
+        }
     }
 
     private static bool CanRepair(LlamaSharpToolRunOptions options, int repairCount) =>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LlamaSharp.ToolCallEnvelopes;
 
@@ -79,6 +80,86 @@ public static class LlamaSharpRegexToGrammar
         {
             return false;
         }
+    }
+
+    // The grammar's "any character" and what its negated classes leave out,
+    // in .NET terms. .NET counts UTF-16 units and the grammar code points, so
+    // a surrogate pair is matched as one character.
+    private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
+    private const string Excluded = @"\x00-\x1F""\\\uD800-\uDFFF";
+
+    // A .NET expression for the strings the converted grammar writes, for a
+    // pattern that TryConvert accepts. Null when .NET cannot build it.
+    internal static Regex? TryBuildRegex(string pattern)
+    {
+        var span = pattern;
+        if (span.StartsWith('^')) span = span[1..];
+        if (span.EndsWith('$')) span = span[..^1];
+
+        var expression = new StringBuilder(@"\A(?:");
+        for (var i = 0; i < span.Length; i++)
+        {
+            var c = span[i];
+            if (c == '\\' && i + 1 < span.Length)
+            {
+                expression.Append(c).Append(span[++i]);
+            }
+            else if (c == '.')
+            {
+                expression.Append("(?:[^").Append(Excluded).Append("]|").Append(SurrogatePair).Append(')');
+            }
+            else if (c == '[')
+            {
+                var start = i + 1;
+                var negated = start < span.Length && span[start] == '^';
+                if (negated) start++;
+                var end = start;
+                while (end < span.Length && span[end] != ']')
+                    end += span[end] == '\\' ? 2 : 1;
+                if (end >= span.Length)
+                    return null;
+
+                if (negated)
+                {
+                    expression.Append("(?:[^").Append(Excluded)
+                        .Append(EscapeOuterDashes(span[start..end]))
+                        .Append("]|").Append(SurrogatePair).Append(')');
+                }
+                else
+                {
+                    expression.Append(span, i, end - i + 1);
+                }
+
+                i = end;
+            }
+            else
+            {
+                expression.Append(c);
+            }
+        }
+
+        expression.Append(@")\z");
+        try
+        {
+            return new Regex(
+                expression.ToString(),
+                RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    // A dash at either end is a literal, and must stay one among the
+    // characters put around it.
+    private static string EscapeOuterDashes(string body)
+    {
+        if (body.StartsWith('-'))
+            body = "\\" + body;
+        if (body.EndsWith('-') && !body.EndsWith("\\-", StringComparison.Ordinal))
+            body = body[..^1] + "\\-";
+        return body;
     }
 
     private sealed class ConversionFailed : Exception { }
