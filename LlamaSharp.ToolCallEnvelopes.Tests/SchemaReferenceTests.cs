@@ -44,6 +44,31 @@ public sealed class SchemaReferenceTests
         Grammar(schema).Should().Contain(expected);
     }
 
+    [TestCase("""{"a":{"$ref":"#/$defs/a"}}""")]
+    [TestCase("""{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/a"}}""")]
+    [TestCase("""{"a":{"anyOf":[{"type":"string"},{"$ref":"#/$defs/a"}]}}""")]
+    [TestCase("""{"a":{"allOf":[{"$ref":"#/$defs/a"}]}}""")]
+    [TestCase("""{"a":{"$ref":"#/$defs/%61"}}""")]
+    public void Reference_ThatLoopsOnTheSameValue_IsRefused(string definitions)
+    {
+        var schema = """{"type":"object","properties":{"v":{"$ref":"#/$defs/a"}},"$defs":DEFS}"""
+            .Replace("DEFS", definitions, StringComparison.Ordinal);
+
+        Unsupported(schema).Should().Contain(entry => entry.Contains("loops without", StringComparison.Ordinal));
+    }
+
+    [TestCase("""{"a":{"type":"object","properties":{"next":{"$ref":"#/$defs/a"}}}}""")]
+    [TestCase("""{"a":{"type":"array","items":{"$ref":"#/$defs/a"}}}""")]
+    [TestCase("""{"a":{"type":"object","additionalProperties":{"$ref":"#/$defs/a"},"properties":{"k":{"type":"null"}}}}""")]
+    [TestCase("""{"a":{"anyOf":[{"$ref":"#/$defs/b"},{"$ref":"#/$defs/c"}]},"b":{"$ref":"#/$defs/c"},"c":{"type":"string"}}""")]
+    public void Reference_RecursionThroughAContainer_IsAllowed(string definitions)
+    {
+        var schema = """{"type":"object","properties":{"v":{"$ref":"#/$defs/a"}},"$defs":DEFS}"""
+            .Replace("DEFS", definitions, StringComparison.Ordinal);
+
+        Unsupported(schema).Should().BeEmpty();
+    }
+
     [TestCase("#")]
     [TestCase("#/$defs/%ff")]
     [TestCase("#/$defs/%")]

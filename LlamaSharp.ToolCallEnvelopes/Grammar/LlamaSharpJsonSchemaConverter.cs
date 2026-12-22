@@ -208,6 +208,11 @@ public static class LlamaSharpJsonSchemaConverter
 
         public bool StackExceeded { get; private set; }
 
+        // The reference whose target is being read for the current value, and
+        // the references it reaches for that same value.
+        private string? _reference;
+        private readonly List<(string From, string To)> _sameValueReferences = new();
+
         public SchemaWalker(JsonElement root, string prefix = "")
         {
             _root = root;
@@ -232,6 +237,7 @@ public static class LlamaSharpJsonSchemaConverter
             {
                 var topRule = Visit(_root, "/", "top");
                 if (_ruleCountExceeded || topRule is null) return false;
+                TrackReferenceLoops();
 
                 var sb = new StringBuilder();
                 sb.AppendLine($"root ::= ws {topRule} ws");
@@ -269,6 +275,7 @@ public static class LlamaSharpJsonSchemaConverter
             {
                 var topRule = Visit(_root, "/", "top");
                 if (_ruleCountExceeded || topRule is null) return false;
+                TrackReferenceLoops();
 
                 var sb = new StringBuilder();
                 foreach (var (name, body) in _rules)
@@ -389,6 +396,17 @@ public static class LlamaSharpJsonSchemaConverter
             return EmitPrimitiveRef("value");
         }
 
+        // A part of an object or array is a new value. A $ref found there
+        // does not lead straight back to the one being read.
+        private string VisitInside(JsonElement schema, string pointer, string hint)
+        {
+            var outer = _reference;
+            _reference = null;
+            var rule = Visit(schema, pointer, hint);
+            _reference = outer;
+            return rule;
+        }
+
         // ───────────────────────────────────────────────────────────────
         // Type-specific emitters.
         // ───────────────────────────────────────────────────────────────
@@ -433,7 +451,7 @@ public static class LlamaSharpJsonSchemaConverter
             var kvRuleNames = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (name, sub) in properties)
             {
-                var valueRule = Visit(sub, $"{pointer}/properties/{name}", hint + "-" + Sanitize(name));
+                var valueRule = VisitInside(sub, $"{pointer}/properties/{name}", hint + "-" + Sanitize(name));
                 var kvRule = EmitNamedRule(
                     hint + "-kv-" + Sanitize(name),
                     $"{FormatStringLiteral(name)} ws \":\" ws {valueRule}");
@@ -451,7 +469,7 @@ public static class LlamaSharpJsonSchemaConverter
             }
             else if (additionalSchema.HasValue)
             {
-                var extraValue = Visit(additionalSchema.Value,
+                var extraValue = VisitInside(additionalSchema.Value,
                     $"{pointer}/additionalProperties", hint + "-addl");
                 extraKvRule = EmitNamedRule(
                     hint + "-addl-kv",
@@ -521,7 +539,7 @@ public static class LlamaSharpJsonSchemaConverter
                 var i = 0;
                 foreach (var sub in itemsEl.EnumerateArray())
                 {
-                    parts.Add(Visit(sub, $"{pointer}/items/{i}", hint + $"-i{i}"));
+                    parts.Add(VisitInside(sub, $"{pointer}/items/{i}", hint + $"-i{i}"));
                     i++;
                 }
                 if (parts.Count == 0)
@@ -536,7 +554,7 @@ public static class LlamaSharpJsonSchemaConverter
             if (schema.TryGetProperty("items", out var singleItems) &&
                 singleItems.ValueKind == JsonValueKind.Object)
             {
-                itemRule = Visit(singleItems, $"{pointer}/items", hint + "-item");
+                itemRule = VisitInside(singleItems, $"{pointer}/items", hint + "-item");
             }
 
             var min = TryGetInt(schema, "minItems");
@@ -727,6 +745,9 @@ public static class LlamaSharpJsonSchemaConverter
                 return EmitPrimitiveRef("value");
             }
 
+            if (_reference is not null)
+                _sameValueReferences.Add((_reference, refPath));
+
             if (_refToRuleName.TryGetValue(refPath, out var existing))
                 return existing;
 
@@ -741,7 +762,10 @@ public static class LlamaSharpJsonSchemaConverter
             _refToRuleName[refPath] = ruleName;
 
             // Visit target and replace the slot contents.
+            var outer = _reference;
+            _reference = refPath;
             var innerName = Visit(target, refPath, "def-" + Sanitize(defName));
+            _reference = outer;
             // Body is an alias alternation with a single branch.
             AddOrAliasRule(ruleName, innerName);
             return ruleName;
@@ -935,6 +959,41 @@ public static class LlamaSharpJsonSchemaConverter
         {
             if (_unsupportedSet.Add(pointer))
                 _unsupported.Add(pointer);
+        }
+
+        // A $ref that comes back to itself on the same value means nothing and
+        // gives a left-recursive grammar. Removes every reference that does not
+        // lead into a loop; whatever is left does. No recursion, as the chain
+        // of references can be any length.
+        private void TrackReferenceLoops()
+        {
+            var open = new Dictionary<string, int>(StringComparer.Ordinal);
+            var sources = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var (from, to) in _sameValueReferences)
+            {
+                open[from] = open.GetValueOrDefault(from) + 1;
+                open.TryAdd(to, 0);
+                if (!sources.TryGetValue(to, out var list))
+                    sources.Add(to, list = new List<string>());
+                list.Add(from);
+            }
+
+            var done = new Stack<string>(open.Where(entry => entry.Value == 0).Select(entry => entry.Key));
+            while (done.Count > 0)
+            {
+                if (!sources.TryGetValue(done.Pop(), out var list)) continue;
+                foreach (var from in list)
+                {
+                    if (--open[from] == 0)
+                        done.Push(from);
+                }
+            }
+
+            foreach (var (reference, count) in open)
+            {
+                if (count > 0)
+                    TrackUnsupported($"{reference}/$ref (loops without an object or array in between)");
+            }
         }
 
         private void TrackObjectUnsupported(JsonElement schema, string pointer)
