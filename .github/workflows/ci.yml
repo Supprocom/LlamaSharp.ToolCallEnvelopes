@@ -63,3 +63,8 @@ jobs:
         run: >-
           dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
           -- test-consumer artifacts/package
+
+      - name: Test native package consumer
+        run: >-
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- test-native artifacts/package

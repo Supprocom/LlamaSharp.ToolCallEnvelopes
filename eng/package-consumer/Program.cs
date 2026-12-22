@@ -24,6 +24,21 @@ var request = requestTurn.Parse(
         "The package consumer expected a validated ToolRequest from a Required turn. Recheck the "
         + "packed parser, policy, and schema assets before publication.");
 
+var reader = requestTurn.CreateStreamReader();
+foreach (var character in
+    "{\"tool_calls\":[{\"name\":\"echo\",\"arguments\":{\"value\":\"ok\"}}]}")
+{
+    reader.Feed(character.ToString());
+}
+
+var streamed = reader.Complete() as ToolEnvelopeOutcome.ToolRequest;
+if (streamed is not { Calls.Count: 1 })
+{
+    throw new InvalidOperationException(
+        "The package consumer expected a validated ToolRequest from a streamed reply. Recheck the "
+        + "packed stream reader before publication.");
+}
+
 history.Add(ToolMessage.AssistantCalls(request.Calls));
 history.Add(ToolMessage.ToolResult(request.Calls[0], "{\"echo\":\"ok\"}"));
 var answerTurn = plan.CreateTurn("Answer from the tool result.", history, ToolChoice.None);
@@ -68,7 +83,7 @@ if (managed.Executions.Count != 1 || managedAnswer.Text != "managed done")
 }
 
 Console.WriteLine(
-    $"PACKAGE_CONSUMER_OK manual_calls={request.Calls.Count} manual_answer={answer.Text} "
+    $"PACKAGE_CONSUMER_OK manual_calls={request.Calls.Count} manual_answer={answer.Text} stream=ok "
     + $"managed_calls={managed.Executions.Count} managed_answer={managedAnswer.Text} "
     + $"framework={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
 
