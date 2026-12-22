@@ -1,0 +1,71 @@
+using FluentAssertions;
+using static LlamaSharp.ToolCallEnvelopes.Tests.SafetyTestSupport;
+
+namespace LlamaSharp.ToolCallEnvelopes.Tests;
+
+/// <summary>Strict mode refuses what its grammar cannot enforce.</summary>
+[TestFixture]
+public sealed partial class StrictSchemaTests
+{
+    [SetUp]
+    public void ResetCache() => LlamaSharpJsonSchemaConverter.ResetCache();
+
+    // Keywords the path for the node does not read.
+    [TestCase("""{"type":"object","properties":{"a":{"type":"string"}},"anyOf":[{"required":["a"]}]}""")]
+    [TestCase("""{"type":"object","oneOf":[{"type":"object"}]}""")]
+    [TestCase("""{"$ref":"#/$defs/a","minLength":2,"$defs":{"a":{"type":"string"}}}""")]
+    [TestCase("""{"type":"string","$ref":"#/$defs/a","$defs":{"a":{"type":"string"}}}""")]
+    [TestCase("""{"const":"a","enum":["a","b"]}""")]
+    [TestCase("""{"type":"string","enum":["a",1]}""")]
+    [TestCase("""{"type":"integer","const":1.5}""")]
+    [TestCase("""{"type":"string","enum":["abc"],"maxLength":2}""")]
+    [TestCase("""{"enum":[1],"minimum":2}""")]
+    [TestCase("""{"type":"string","anyOf":[{"type":"string"},{"const":"a"}]}""")]
+    [TestCase("""{"type":"string","anyOf":[{"type":"integer"}]}""")]
+    [TestCase("""{"type":"string","allOf":[{"type":"object"}]}""")]
+    [TestCase("""{"anyOf":[]}""")]
+    [TestCase("""{"anyOf":"x"}""")]
+    [TestCase("""{"type":"object","not":{"required":["a"]}}""")]
+    [TestCase("""{"type":"object","dependencies":{"a":["b"]}}""")]
+    [TestCase("""{"type":"object","unevaluatedProperties":false}""")]
+    [TestCase("""{"type":"object","additionalProperties":{"type":"string"}}""")]
+    [TestCase("""{"type":"object","properties":[]}""")]
+    [TestCase("""{"type":"object","required":"a"}""")]
+    [TestCase("""{"type":"array","contains":{"type":"string"}}""")]
+    [TestCase("""{"type":"array","unevaluatedItems":false}""")]
+    [TestCase("""{"type":"array","items":"string"}""")]
+    [TestCase("""{"type":"string","pattern":5}""")]
+    [TestCase("""{"type":["string",5]}""")]
+    [TestCase("""{"type":[]}""")]
+    [TestCase("""{"type":["string","null"],"$dynamicRef":"#a"}""")]
+    public void KeywordThatWouldBeDropped_IsRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [TestCase("""{"$ref":"#/$defs/a","title":"T","description":"D","x-note":1,"$defs":{"a":{"type":"string"}}}""")]
+    [TestCase("""{"type":"string","const":"a","minimum":1}""")]
+    [TestCase("""{"type":"string","enum":["a","b"],"default":"a","examples":["a"]}""")]
+    [TestCase("""{"type":["string","null"],"enum":["a",null]}""")]
+    [TestCase("""{"type":"integer","enum":[1,2.0,3e1]}""")]
+    [TestCase("""{"type":"string","anyOf":[{"type":"string","const":"a"},{"type":"string","maxLength":2}]}""")]
+    [TestCase("""{"type":"object","allOf":[{"properties":{"a":{"type":"string"}}}]}""")]
+    [TestCase("""{"type":"string","items":{"type":"string"},"minimum":1,"properties":{}}""")]
+    [TestCase("""{"type":["string","integer"],"maxLength":2}""")]
+    [TestCase("""{"type":"object","additionalProperties":{}}""")]
+    [TestCase("""{"type":"boolean","minLength":2,"$comment":"c","deprecated":true,"readOnly":true}""")]
+    public void KeywordsWithoutEffectOrEnforced_AreKept(string schema)
+    {
+        Unsupported(schema).Should().BeEmpty();
+    }
+
+    [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
+    [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
+    [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
+    public void ToolRootWithoutAType_IsNotRefusedForTheAddedOne(string schema)
+    {
+        var act = () => LlamaSharpToolGrammar.Build(ToolChoice.Auto, true, [Tool(schema)], strict: true);
+
+        act.Should().NotThrow();
+    }
+}

@@ -50,6 +50,108 @@ public static class LlamaSharpJsonSchemaConverter
     /// this collapse to <c>+</c>.</summary>
     private const int ArrayLowerBoundCap = 8;
 
+    // The validation and applicator keywords of draft 7 and 2020-12, by the
+    // type of value they apply to. Anything else is an annotation or unknown,
+    // and JSON Schema says to ignore it.
+    private static readonly string[] AnyTypeKeywords =
+    [
+        "type", "enum", "const", "$ref", "$dynamicRef", "$recursiveRef",
+        "allOf", "anyOf", "oneOf", "not", "if", "then", "else",
+    ];
+
+    private static readonly string[] NumberKeywords =
+    [
+        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    ];
+
+    private static readonly string[] StringKeywords =
+    [
+        "minLength", "maxLength", "pattern", "format",
+    ];
+
+    private static readonly string[] ArrayKeywords =
+    [
+        "items", "prefixItems", "additionalItems", "unevaluatedItems",
+        "contains", "minContains", "maxContains", "minItems", "maxItems", "uniqueItems",
+    ];
+
+    private static readonly string[] ObjectKeywords =
+    [
+        "properties", "patternProperties", "additionalProperties", "unevaluatedProperties",
+        "propertyNames", "required", "dependentRequired", "dependentSchemas",
+        "dependencies", "minProperties", "maxProperties",
+    ];
+
+    private static IEnumerable<string> KeywordsFor(string type) => type switch
+    {
+        "number" or "integer" => NumberKeywords,
+        "string" => StringKeywords,
+        "array" => ArrayKeywords,
+        "object" => ObjectKeywords,
+        _ => [],
+    };
+
+    // What the grammar for each type really enforces.
+    private static string[] HandledFor(string type) => type switch
+    {
+        "number" or "integer" => ["type", "minimum", "maximum"],
+        "string" => ["type", "minLength", "maxLength", "pattern", "format"],
+        // Items in tuple form are all that is written, and in any other form
+        // additionalItems has no effect.
+        "array" => ["type", "items", "additionalItems", "minItems", "maxItems"],
+        "object" => ["type", "properties", "required", "additionalProperties"],
+        _ => ["type"],
+    };
+
+    private static IEnumerable<string> AllKeywords =>
+        AnyTypeKeywords.Concat(NumberKeywords).Concat(StringKeywords)
+            .Concat(ArrayKeywords).Concat(ObjectKeywords);
+
+    // The keywords that can have an effect beside the declared type.
+    private static IEnumerable<string> ApplicableKeywords(JsonElement schema)
+    {
+        var types = DeclaredTypes(schema);
+        return types.Count == 0
+            ? AllKeywords
+            : AnyTypeKeywords.Concat(types.SelectMany(KeywordsFor));
+    }
+
+    // Empty when no type is declared, or not as a string or array of strings.
+    private static List<string> DeclaredTypes(JsonElement schema)
+    {
+        var types = new List<string>();
+        if (!schema.TryGetProperty("type", out var type))
+            return types;
+
+        if (type.ValueKind == JsonValueKind.String)
+        {
+            types.Add(type.GetString()!);
+        }
+        else if (type.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in type.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.String)
+                    return [];
+                types.Add(entry.GetString()!);
+            }
+        }
+
+        return types;
+    }
+
+    private static bool HasType(JsonElement value, string type) => type switch
+    {
+        "object" => value.ValueKind == JsonValueKind.Object,
+        "array" => value.ValueKind == JsonValueKind.Array,
+        "string" => value.ValueKind == JsonValueKind.String,
+        "number" => value.ValueKind == JsonValueKind.Number,
+        "integer" => JsonNumbers.TryGetWhole(value, out _),
+        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "null" => value.ValueKind == JsonValueKind.Null,
+        _ => false,
+    };
+
     /// <summary>LRU cache of converted grammars keyed on the SHA-256 of
     /// the schema's minified JSON. Bounded so steady-state memory stays
     /// flat regardless of unique-schema churn.</summary>
@@ -332,30 +434,46 @@ public static class LlamaSharpJsonSchemaConverter
             if (schema.TryGetProperty("$ref", out var refProp) &&
                 refProp.ValueKind == JsonValueKind.String)
             {
+                TrackBeside(schema, pointer, "$ref", typeAdded: false);
                 return VisitRef(refProp.GetString()!, pointer);
             }
 
             // enum / const produce literal alternations at any level.
             if (schema.TryGetProperty("const", out var constEl))
-                return EmitEnum(new[] { constEl }, hint);
+            {
+                TrackBeside(schema, pointer, "const", TypeCovers(schema, [constEl]));
+                return EmitEnum(new[] { constEl }, pointer, hint);
+            }
             if (schema.TryGetProperty("enum", out var enumEl) &&
                 enumEl.ValueKind == JsonValueKind.Array)
-                return EmitEnum(enumEl.EnumerateArray().ToArray(), hint);
+            {
+                var values = enumEl.EnumerateArray().ToArray();
+                TrackBeside(schema, pointer, "enum", TypeCovers(schema, values));
+                return EmitEnum(values, pointer, hint);
+            }
 
             // Composition.
             if (schema.TryGetProperty("anyOf", out var anyOfEl) &&
                 anyOfEl.ValueKind == JsonValueKind.Array)
+            {
+                TrackBeside(schema, pointer, "anyOf", BranchesDeclareType(schema, anyOfEl));
                 return EmitUnion(anyOfEl, pointer, hint, isOneOf: false);
+            }
             if (schema.TryGetProperty("oneOf", out var oneOfEl) &&
                 oneOfEl.ValueKind == JsonValueKind.Array)
             {
                 TrackUnsupported($"{pointer}/oneOf (relaxed to anyOf)");
+                TrackBeside(schema, pointer, "oneOf", typeAdded: false);
                 return EmitUnion(oneOfEl, pointer, hint, isOneOf: true);
             }
             if (schema.TryGetProperty("allOf", out var allOfEl) &&
                 allOfEl.ValueKind == JsonValueKind.Array)
             {
                 var merged = TryMergeAllOf(allOfEl, pointer);
+                TrackBeside(schema, pointer, "allOf", merged.HasValue
+                    && schema.TryGetProperty("type", out var allOfType)
+                    && allOfType.ValueKind == JsonValueKind.String
+                    && allOfType.GetString() == "object");
                 if (merged.HasValue)
                     return Visit(merged.Value, pointer, hint);
                 TrackUnsupported($"{pointer}/allOf (unmergeable; using first branch)");
@@ -365,28 +483,18 @@ public static class LlamaSharpJsonSchemaConverter
                 return EmitPrimitiveRef("value");
             }
 
-            // Tracked-but-unsupported composition keywords.
-            if (schema.TryGetProperty("not", out _)) TrackUnsupported($"{pointer}/not");
-            if (schema.TryGetProperty("if", out _)) TrackUnsupported($"{pointer}/if");
-            if (schema.TryGetProperty("then", out _)) TrackUnsupported($"{pointer}/then");
-            if (schema.TryGetProperty("else", out _)) TrackUnsupported($"{pointer}/else");
-
             // Type-driven dispatch.
             if (schema.TryGetProperty("type", out var typeEl))
             {
                 if (typeEl.ValueKind == JsonValueKind.String)
                     return VisitTyped(schema, typeEl.GetString()!, pointer, hint);
 
-                if (typeEl.ValueKind == JsonValueKind.Array)
+                var types = DeclaredTypes(schema);
+                if (types.Count > 0)
                 {
                     var branches = new List<string>();
-                    foreach (var t in typeEl.EnumerateArray())
-                    {
-                        if (t.ValueKind != JsonValueKind.String) continue;
-                        branches.Add(VisitTyped(schema, t.GetString()!, pointer, hint));
-                    }
-                    if (branches.Count == 0)
-                        return EmitPrimitiveRef("value");
+                    foreach (var type in types)
+                        branches.Add(VisitTyped(schema, type, pointer, hint));
                     return EmitAlternationRule(branches, hint);
                 }
 
@@ -394,25 +502,56 @@ public static class LlamaSharpJsonSchemaConverter
             }
 
             // No type, no composition, no enum → any JSON value.
+            TrackUnhandled(schema, pointer, AllKeywords, []);
             return EmitPrimitiveRef("value");
         }
 
-        // A part of an object or array is a new value. A $ref found there
-        // does not lead straight back to the one being read.
-        private string VisitInside(JsonElement schema, string pointer, string hint)
+        // A path that reads one keyword leaves every other one unenforced.
+        // "type" is the exception where that path already guarantees it.
+        private void TrackBeside(JsonElement schema, string pointer, string read, bool typeAdded) =>
+            TrackUnhandled(
+                schema,
+                pointer,
+                ApplicableKeywords(schema),
+                typeAdded ? [read, "type"] : [read]);
+
+        private void TrackUnhandled(
+            JsonElement schema,
+            string pointer,
+            IEnumerable<string> keywords,
+            string[] handled)
         {
-            var outer = _reference;
-            _reference = null;
-            var rule = Visit(schema, pointer, hint);
-            _reference = outer;
-            return rule;
+            foreach (var keyword in keywords)
+            {
+                if (!handled.Contains(keyword) && schema.TryGetProperty(keyword, out _))
+                    TrackUnsupported($"{pointer}/{keyword}");
+            }
+        }
+
+        private static bool TypeCovers(JsonElement schema, JsonElement[] values)
+        {
+            var types = DeclaredTypes(schema);
+            return values.All(value => types.Any(type => HasType(value, type)));
+        }
+
+        private static bool BranchesDeclareType(JsonElement schema, JsonElement branches)
+        {
+            if (!schema.TryGetProperty("type", out var type))
+                return false;
+
+            return branches.EnumerateArray().All(branch =>
+                branch.ValueKind == JsonValueKind.Object
+                && branch.TryGetProperty("type", out var own)
+                && JsonElement.DeepEquals(own, type));
         }
 
         // ───────────────────────────────────────────────────────────────
         // Type-specific emitters.
         // ───────────────────────────────────────────────────────────────
-        private string VisitTyped(JsonElement schema, string type, string pointer, string hint) =>
-            type switch
+        private string VisitTyped(JsonElement schema, string type, string pointer, string hint)
+        {
+            TrackUnhandled(schema, pointer, AnyTypeKeywords.Concat(KeywordsFor(type)), HandledFor(type));
+            return type switch
             {
                 "object" => EmitObject(schema, pointer, hint),
                 "array" => EmitArray(schema, pointer, hint),
@@ -423,6 +562,7 @@ public static class LlamaSharpJsonSchemaConverter
                 "null" => EmitPrimitiveRef("null-lit"),
                 _ => TrackUnknownType(pointer, type),
             };
+        }
 
         private string TrackUnknownType(string pointer, string type)
         {
@@ -432,7 +572,7 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string EmitObject(JsonElement schema, string pointer, string hint)
         {
-            TrackObjectUnsupported(schema, pointer);
+            TrackObjectValues(schema, pointer);
 
             var properties = ReadProperties(schema);
             var required = ReadRequired(schema);
@@ -445,6 +585,9 @@ public static class LlamaSharpJsonSchemaConverter
                 {
                     return EmitNamedRule(hint + "-empty-obj", "\"{\" ws \"}\"");
                 }
+                // The open object writes any value, whatever their schema says.
+                if (additionalSchema is { } extra && AllKeywords.Any(k => extra.TryGetProperty(k, out _)))
+                    TrackUnsupported($"{pointer}/additionalProperties (no properties are declared)");
                 return EmitPrimitiveRef("object");
             }
 
@@ -530,7 +673,12 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string EmitArray(JsonElement schema, string pointer, string hint)
         {
-            TrackArrayUnsupported(schema, pointer);
+            if (schema.TryGetProperty("items", out var anyItems)
+                && anyItems.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array
+                    or JsonValueKind.True or JsonValueKind.False))
+            {
+                TrackUnsupported($"{pointer}/items (invalid kind)");
+            }
 
             // Tuple form: items is an array of subschemas.
             if (schema.TryGetProperty("items", out var itemsEl) &&
@@ -628,6 +776,12 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string EmitString(JsonElement schema, string pointer, string hint)
         {
+            foreach (var keyword in new[] { "format", "pattern" })
+            {
+                if (schema.TryGetProperty(keyword, out var value) && value.ValueKind != JsonValueKind.String)
+                    TrackUnsupported($"{pointer}/{keyword} (invalid kind)");
+            }
+
             // Phase 5 — honour a supported `format` keyword by emitting
             // a specialised rule from LlamaSharpStringFormatGrammars.
             // Unsupported formats still track as unsupported so the
@@ -691,13 +845,6 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string EmitNumber(JsonElement schema, string pointer, string hint, bool integerOnly)
         {
-            if (schema.TryGetProperty("multipleOf", out _))
-                TrackUnsupported($"{pointer}/multipleOf");
-            if (schema.TryGetProperty("exclusiveMinimum", out _))
-                TrackUnsupported($"{pointer}/exclusiveMinimum");
-            if (schema.TryGetProperty("exclusiveMaximum", out _))
-                TrackUnsupported($"{pointer}/exclusiveMaximum");
-
             var min = TryGetInt(schema, "minimum");
             var max = TryGetInt(schema, "maximum");
 
@@ -725,9 +872,14 @@ public static class LlamaSharpJsonSchemaConverter
             return EmitNamedRule(hint + "-int-range", string.Join(" | ", literals));
         }
 
-        private string EmitEnum(JsonElement[] values, string hint)
+        private string EmitEnum(JsonElement[] values, string pointer, string hint)
         {
-            if (values.Length == 0) return EmitPrimitiveRef("value");
+            if (values.Length == 0)
+            {
+                TrackUnsupported($"{pointer}/enum (empty)");
+                return EmitPrimitiveRef("value");
+            }
+
             var literals = values.Select(v => JsonLiteralToGbnf(v)).ToList();
             return EmitNamedRule(hint + "-enum", string.Join(" | ", literals));
         }
@@ -741,7 +893,11 @@ public static class LlamaSharpJsonSchemaConverter
                 parts.Add(Visit(sub, $"{pointer}/{(isOneOf ? "oneOf" : "anyOf")}/{i}", hint + $"-u{i}"));
                 i++;
             }
-            if (parts.Count == 0) return EmitPrimitiveRef("value");
+            if (parts.Count == 0)
+            {
+                TrackUnsupported($"{pointer}/anyOf (empty)");
+                return EmitPrimitiveRef("value");
+            }
             return EmitAlternationRule(parts, hint);
         }
 
@@ -1014,30 +1170,27 @@ public static class LlamaSharpJsonSchemaConverter
             }
         }
 
-        private void TrackObjectUnsupported(JsonElement schema, string pointer)
+        // A value of the wrong kind would be passed over, so it is not enforced.
+        private void TrackObjectValues(JsonElement schema, string pointer)
         {
-            if (schema.TryGetProperty("patternProperties", out _))
-                TrackUnsupported($"{pointer}/patternProperties");
-            if (schema.TryGetProperty("propertyNames", out _))
-                TrackUnsupported($"{pointer}/propertyNames");
-            if (schema.TryGetProperty("dependentSchemas", out _))
-                TrackUnsupported($"{pointer}/dependentSchemas");
-            if (schema.TryGetProperty("dependentRequired", out _))
-                TrackUnsupported($"{pointer}/dependentRequired");
-            if (schema.TryGetProperty("minProperties", out _))
-                TrackUnsupported($"{pointer}/minProperties");
-            if (schema.TryGetProperty("maxProperties", out _))
-                TrackUnsupported($"{pointer}/maxProperties");
-        }
+            if (schema.TryGetProperty("properties", out var properties)
+                && properties.ValueKind != JsonValueKind.Object)
+            {
+                TrackUnsupported($"{pointer}/properties (invalid kind)");
+            }
 
-        private void TrackArrayUnsupported(JsonElement schema, string pointer)
-        {
-            if (schema.TryGetProperty("uniqueItems", out _))
-                TrackUnsupported($"{pointer}/uniqueItems");
-            if (schema.TryGetProperty("contains", out _))
-                TrackUnsupported($"{pointer}/contains");
-            if (schema.TryGetProperty("prefixItems", out _))
-                TrackUnsupported($"{pointer}/prefixItems");
+            if (schema.TryGetProperty("required", out var required)
+                && (required.ValueKind != JsonValueKind.Array
+                    || required.EnumerateArray().Any(entry => entry.ValueKind != JsonValueKind.String)))
+            {
+                TrackUnsupported($"{pointer}/required (invalid kind)");
+            }
+
+            if (schema.TryGetProperty("additionalProperties", out var additional)
+                && additional.ValueKind is not (JsonValueKind.Object or JsonValueKind.True or JsonValueKind.False))
+            {
+                TrackUnsupported($"{pointer}/additionalProperties (invalid kind)");
+            }
         }
 
         private static List<KeyValuePair<string, JsonElement>> ReadProperties(JsonElement schema)

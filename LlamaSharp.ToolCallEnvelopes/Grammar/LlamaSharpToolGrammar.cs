@@ -357,6 +357,14 @@ public static class LlamaSharpToolGrammar
                 ["/type (tool arguments must have an object root)"]);
         }
 
+        // These are read on their own, so an added type would only stand beside
+        // them as one more rule to enforce.
+        if (new[] { "$ref", "const", "enum", "anyOf", "oneOf", "allOf" }
+            .Any(keyword => schema.TryGetProperty(keyword, out _)))
+        {
+            return schema;
+        }
+
         using var stream = new MemoryStream();
         using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
         {
