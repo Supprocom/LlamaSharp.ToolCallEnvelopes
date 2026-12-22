@@ -292,6 +292,7 @@ public static class LlamaSharpToolEnvelopeParser
         string callsPath)
     {
         var calls = new List<ToolCall>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var callElement in callsElement.EnumerateArray())
         {
@@ -320,6 +321,9 @@ public static class LlamaSharpToolEnvelopeParser
             var id = ReadRequiredString(callElement, "id", payload, $"{callPath}.id");
             if (string.IsNullOrWhiteSpace(id))
                 Throw("Tool call id must be a non-empty string.", payload, "InvalidCallId", $"{callPath}.id");
+            // Results go back to the model by id, so two calls cannot share one.
+            if (!ids.Add(id))
+                Throw("Tool call id is used by an earlier call.", payload, "DuplicateCallId", $"{callPath}.id");
 
             var name = ReadRequiredString(callElement, "name", payload, $"{callPath}.name");
             if (string.IsNullOrWhiteSpace(name))

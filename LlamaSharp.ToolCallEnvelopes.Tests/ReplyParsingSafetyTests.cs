@@ -70,6 +70,34 @@ public sealed class ReplyParsingSafetyTests
         dispatched.Should().Be(0);
     }
 
+    [TestCase("c", "c")]
+    [TestCase("c", "\\u0063")]
+    public async Task TryRunAsync_RepeatedCallId_RunsNothing(string first, string second)
+    {
+        var dispatched = 0;
+        var reply = """{"tool_calls":[{"id":"ID1","name":"t","arguments":{}},{"id":"ID2","name":"t","arguments":{}}]}"""
+            .Replace("ID1", first, StringComparison.Ordinal)
+            .Replace("ID2", second, StringComparison.Ordinal);
+
+        var result = await LlamaSharpToolCallRunner.TryRunAsync(
+            new ScriptedExecutor(reply),
+            [],
+            [Tool("""{"type":"object"}""")],
+            (_, _) => { dispatched++; return Task.FromResult("ok"); });
+
+        result.Error!.Code.Should().Be("DuplicateCallId");
+        result.Error.JsonPath.Should().Be("$.tool_calls[1].id");
+        dispatched.Should().Be(0);
+    }
+
+    [Test]
+    public void Parse_IdsThatDifferInCase_AreAccepted()
+    {
+        LlamaSharpToolEnvelopeParser.Parse(
+                """{"tool_calls":[{"id":"c","name":"t","arguments":{}},{"id":"C","name":"t","arguments":{}}]}""")
+            .ToolCalls.Should().HaveCount(2);
+    }
+
     [TestCase("""{"text":"\ud800"}""")]
     [TestCase("""{"tool_calls":[{"id":"c","name":"t","arguments":{"a":"\ud800"}}]}""")]
     public async Task TryRunAsync_UnpairedSurrogate_IsAnOrdinaryError(string reply)
