@@ -29,13 +29,15 @@ public sealed class ToolMessage
         string content,
         IReadOnlyList<ToolCall>? calls = null,
         ToolCall? answeredCall = null,
-        string? toolResultContent = null)
+        string? toolResultContent = null,
+        bool isRepairText = false)
     {
         Role = role;
         Content = content;
         Calls = calls ?? NoCalls;
         AnsweredCall = answeredCall;
         _toolResultContent = toolResultContent;
+        IsRepairText = isRepairText;
     }
 
     /// <summary>The chat-template role.</summary>
@@ -50,12 +52,15 @@ public sealed class ToolMessage
     /// <summary>The call answered by a tool-result message.</summary>
     public ToolCall? AnsweredCall { get; }
 
+    // A repair message quotes the rejected reply in plain text, not only in JSON strings.
+    internal bool IsRepairText { get; }
+
     internal string ToolResultContent =>
         _toolResultContent
         ?? throw new UnreachableException("A message that answers a call keeps the result text.");
 
     internal ToolMessage WithContent(string content) =>
-        new(Role, content, Calls, AnsweredCall, _toolResultContent);
+        new(Role, content, Calls, AnsweredCall, _toolResultContent, IsRepairText);
 
     /// <summary>Creates one user message.</summary>
     public static ToolMessage User(string text) =>
@@ -137,7 +142,7 @@ public sealed class ToolMessage
         new(ToolMessageRole.System, content);
 
     internal static ToolMessage RawAssistant(string content) =>
-        new(ToolMessageRole.Assistant, content);
+        new(ToolMessageRole.Assistant, content, isRepairText: true);
 
     internal static ToolMessage AssistantRefusal(string reason) =>
         new(
@@ -145,7 +150,7 @@ public sealed class ToolMessage
             CanonicalJson.SerializeRefusal(reason));
 
     internal static ToolMessage PackageUser(string content) =>
-        new(ToolMessageRole.User, content);
+        new(ToolMessageRole.User, content, isRepairText: true);
 
     private static string RequireText(string text, string parameterName)
     {
