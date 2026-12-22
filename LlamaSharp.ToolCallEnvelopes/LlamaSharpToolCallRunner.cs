@@ -41,6 +41,12 @@ public sealed record LlamaSharpToolRunOptions
     /// none of its calls is carried out. Null, the default, sets no limit.
     /// </summary>
     public int? MaxToolCallsPerTurn { get; init; }
+
+    /// <summary>
+    /// The most characters one reply may have. A longer reply cancels the
+    /// inference and is reported as <c>OutputTooLarge</c>. Must be above zero.
+    /// </summary>
+    public int MaxOutputCharacters { get; init; } = 1_048_576;
 }
 
 /// <summary>
@@ -215,6 +221,7 @@ public static class LlamaSharpToolCallRunner
         ArgumentNullException.ThrowIfNull(dispatchToolAsync);
         options ??= new LlamaSharpToolRunOptions();
         ArgumentNullException.ThrowIfNull(options.ToolChoice);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOutputCharacters);
 
         var started = Stopwatch.StartNew();
         var messages = new List<ToolAwareMessage>(conversation);
@@ -331,6 +338,17 @@ public static class LlamaSharpToolCallRunner
 
                     var token = enumerator.Current;
                     raw.Append(token);
+                    // The grammar allows endless spaces and text.
+                    if (raw.Length > options.MaxOutputCharacters)
+                    {
+                        streamError = new LlamaSharpToolEnvelopeException(
+                            "OutputTooLarge",
+                            $"Envelope output is longer than {options.MaxOutputCharacters} characters.",
+                            raw.ToString(0, Math.Min(raw.Length, 200)));
+                        turnCancellation.Cancel();
+                        break;
+                    }
+
                     var feedResult = TryFeed(streamParser, token);
                     if (feedResult.Error is not null)
                     {
