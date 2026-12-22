@@ -12,15 +12,16 @@ internal static partial class ConsumerCheck
     private const string WorkingDirectory = "artifacts/package-consumer";
     private const string NativeWorkingDirectory = "artifacts/package-native";
 
-    // A native publish also needs the compiler packages, which only nuget.org has.
-    private const string CompilerSource = "https://api.nuget.org/v3/index.json";
+    // For the analyzer in Directory.Build.props and the compiler packages of a native publish. The
+    // hash of the restored package shows that it still came from the package folder.
+    private const string PublicSource = "https://api.nuget.org/v3/index.json";
 
     [GeneratedRegex(@"(warning|error) (IL|AOT)\d+")]
     private static partial Regex TrimOrAotFinding();
 
     public static void Run(string packageDirectory)
     {
-        var (project, versionProperty) = Restore(packageDirectory, WorkingDirectory, [], []);
+        var (project, versionProperty) = Restore(packageDirectory, WorkingDirectory, []);
 
         if (Dotnet(["build", project, versionProperty, "--configuration", "Release", "--no-restore"], null) != 0)
         {
@@ -39,8 +40,7 @@ internal static partial class ConsumerCheck
     {
         var runtime = RuntimeInformation.RuntimeIdentifier;
         string[] native = ["-r", runtime, "-p:PublishAot=true"];
-        var (project, versionProperty) = Restore(
-            packageDirectory, NativeWorkingDirectory, [CompilerSource], native);
+        var (project, versionProperty) = Restore(packageDirectory, NativeWorkingDirectory, native);
 
         var published = Path.Combine(Path.GetDirectoryName(project)!, "native");
         var log = new List<string>();
@@ -91,7 +91,6 @@ internal static partial class ConsumerCheck
     private static (string Project, string VersionProperty) Restore(
         string packageDirectory,
         string workingDirectory,
-        string[] otherSources,
         string[] options)
     {
         var repositoryRoot = RepositoryPaths.Root();
@@ -115,8 +114,7 @@ internal static partial class ConsumerCheck
         var versionProperty = $"-p:PackageVersionUnderTest={ExpectedVersion}";
         var project = Path.Combine(workingPath, "PackageConsumer.csproj");
         var packagesPath = Path.Combine(workingPath, "packages");
-        var sources = otherSources.Prepend(sourcePath).SelectMany(source => new[] { "--source", source });
-        if (Dotnet(["restore", project, versionProperty, .. sources, "--packages", packagesPath, "--no-cache", "--force-evaluate", .. options], null) != 0)
+        if (Dotnet(["restore", project, versionProperty, "--source", sourcePath, "--source", PublicSource, "--packages", packagesPath, "--no-cache", "--force-evaluate", .. options], null) != 0)
         {
             throw new CheckFailedException(
                 "The isolated net10.0 consumer could not restore the packed release from " +
