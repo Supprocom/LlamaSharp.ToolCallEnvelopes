@@ -238,7 +238,7 @@ internal static class GrammarBuilder
                         SchemaKind.Boolean => $"{Terminal("true")} | {Terminal("false")}",
                         SchemaKind.Null => Terminal("null"),
                         _ => throw new InvalidOperationException(
-                            $"Compiled schema node {schema.Id} at '{schema.Pointer}' has unsupported "
+                            $"Compiled schema node {schema.Id} has unsupported "
                             + $"kind '{schema.Kind}'. This indicates a package defect because every "
                             + "admitted schema kind must have an explicit grammar rule. Do not start "
                             + "inference; report the schema and plan diagnostics to the package "

@@ -68,7 +68,7 @@ internal static class SchemaValidator
                 return true;
             default:
                 throw new InvalidOperationException(
-                    $"Compiled schema node {schema.Id} at '{schema.Pointer}' has unsupported kind "
+                    $"Compiled schema node {schema.Id} has unsupported kind "
                     + $"'{schema.Kind}' during post-generation validation. This indicates a package "
                     + "defect because every admitted kind must have a validator. The call was not "
                     + "dispatched; report the plan and response to the package maintainer.");

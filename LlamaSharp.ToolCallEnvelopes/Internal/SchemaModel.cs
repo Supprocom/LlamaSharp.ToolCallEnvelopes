@@ -37,7 +37,6 @@ internal static class SchemaKinds
 internal sealed record SchemaNode
 {
     internal required int Id { get; init; }
-    internal required string Pointer { get; init; }
     internal required SchemaKind Kind { get; init; }
     internal required int InstanceDepth { get; init; }
     internal string? Description { get; init; }
@@ -60,8 +59,7 @@ internal sealed record SchemaNode
 internal sealed record SchemaProperty(
     string Name,
     SchemaNode Schema,
-    bool IsRequired,
-    string Pointer);
+    bool IsRequired);
 
 internal sealed record CompiledTool(
     ToolDefinition Definition,

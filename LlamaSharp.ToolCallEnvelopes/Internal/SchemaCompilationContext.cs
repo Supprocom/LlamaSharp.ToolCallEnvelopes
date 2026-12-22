@@ -4,6 +4,8 @@ internal sealed class SchemaCompilationContext
 {
     private readonly List<ToolEnvelopePlanDiagnostic> _diagnostics;
     private readonly HashSet<DiagnosticIdentity> _seenDiagnostics = [];
+    private long _listedPointerCharacters;
+    private bool _leftOut;
 
     internal SchemaCompilationContext(
         ToolDefinition tool,
@@ -24,8 +26,32 @@ internal sealed class SchemaCompilationContext
         string message,
         string pointer)
     {
-        if (_seenDiagnostics.Add(new DiagnosticIdentity(code, message, pointer)))
+        var identity = new DiagnosticIdentity(code, message, pointer);
+        // A long name is part of every pointer below it, so the listing stops once the pointers
+        // outgrow what a whole schema may hold.
+        if (_listedPointerCharacters > Limits.MaxToolSchemaCharacters)
+        {
+            if (!_leftOut && !_seenDiagnostics.Contains(identity))
+                AddLeftOutNotice();
+            return;
+        }
+
+        if (_seenDiagnostics.Add(identity))
+        {
             _diagnostics.Add(new ToolEnvelopePlanDiagnostic(code, message, pointer, Tool.Name));
+            _listedPointerCharacters += pointer.Length;
+        }
+    }
+
+    private void AddLeftOutNotice()
+    {
+        _leftOut = true;
+        _diagnostics.Add(new ToolEnvelopePlanDiagnostic(
+            ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+            "More problems were found in this schema and are not listed. Fix the listed ones and "
+            + "compile the plan again.",
+            string.Empty,
+            Tool.Name));
     }
 
     private readonly record struct DiagnosticIdentity(

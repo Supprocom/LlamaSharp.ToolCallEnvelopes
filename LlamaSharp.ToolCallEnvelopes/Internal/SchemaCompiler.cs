@@ -149,7 +149,6 @@ internal sealed class SchemaCompiler
                 SchemaKind.Boolean or SchemaKind.Null => new SchemaNode
                 {
                     Id = id,
-                    Pointer = pointer,
                     Kind = kind,
                     InstanceDepth = 1,
                     Description = description,
@@ -325,8 +324,7 @@ internal sealed class SchemaCompiler
                         properties.Add(new SchemaProperty(
                             entry.Name,
                             child,
-                            requiredNames.Contains(entry.Name),
-                            propertyPointer));
+                            requiredNames.Contains(entry.Name)));
                     }
                 }
             }
@@ -342,7 +340,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = SchemaKind.Object,
             InstanceDepth = properties.Count == 0
                 ? 1
@@ -389,7 +386,6 @@ internal sealed class SchemaCompiler
             : new SchemaNode
             {
                 Id = id,
-                Pointer = pointer,
                 Kind = SchemaKind.Array,
                 InstanceDepth = 1 + itemNode.InstanceDepth,
                 Description = description,
@@ -487,7 +483,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = SchemaKind.String,
             InstanceDepth = 1,
             Description = description,
@@ -585,7 +580,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = kind,
             InstanceDepth = 1,
             Description = description,
