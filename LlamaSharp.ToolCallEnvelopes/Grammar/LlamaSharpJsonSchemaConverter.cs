@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace LlamaSharp.ToolCallEnvelopes;
 
@@ -720,7 +721,7 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string VisitRef(string refPath, string pointer)
         {
-            if (!refPath.StartsWith("#/", StringComparison.Ordinal))
+            if (!refPath.StartsWith('#'))
             {
                 TrackUnsupported($"{pointer}/$ref ({refPath}; non-local)");
                 return EmitPrimitiveRef("value");
@@ -1058,7 +1059,50 @@ public static class LlamaSharpJsonSchemaConverter
         {
             target = default;
             defName = "ref";
-            // Supported shapes: #/$defs/Name and #/definitions/Name.
+            if (!refPath.StartsWith('#'))
+                return false;
+
+            // A $ref is a URI fragment: percent-decode it as a whole, then read
+            // it as a JSON pointer. Failing that, take the text as written.
+            var written = refPath.Substring(1);
+            if (PercentDecode(written) is { } decoded
+                && TryResolvePointer(decoded, out target, out defName))
+            {
+                return true;
+            }
+
+            return TryResolvePointer(written, out target, out defName)
+                   || TryResolveName(refPath, out target, out defName);
+        }
+
+        // Supported shapes: /$defs/Name and /definitions/Name, with ~1 and ~0.
+        private bool TryResolvePointer(string pointer, out JsonElement target, out string defName)
+        {
+            target = default;
+            defName = "ref";
+            var segments = pointer.Split('/');
+            if (segments.Length != 3 || segments[0].Length != 0)
+                return false;
+
+            var table = Unescape(segments[1]) switch
+            {
+                "$defs" => _defs,
+                "definitions" => _definitions,
+                _ => null,
+            };
+            if (table is null)
+                return false;
+
+            defName = Unescape(segments[2]);
+            return table.TryGetValue(defName, out target);
+        }
+
+        // The whole rest of the text as the name, so that a name holding a
+        // slash or a tilde that was never escaped is still found.
+        private bool TryResolveName(string refPath, out JsonElement target, out string defName)
+        {
+            target = default;
+            defName = "ref";
             if (refPath.StartsWith(DefsPrefix, StringComparison.Ordinal))
             {
                 defName = refPath.Substring(DefsPrefix.Length);
@@ -1072,6 +1116,42 @@ public static class LlamaSharpJsonSchemaConverter
             }
 
             return false;
+        }
+
+        private static string Unescape(string segment) =>
+            segment.Replace("~1", "/", StringComparison.Ordinal)
+                .Replace("~0", "~", StringComparison.Ordinal);
+
+        private static string? PercentDecode(string text)
+        {
+            if (!text.Contains('%', StringComparison.Ordinal))
+                return null;
+
+            var bytes = Encoding.UTF8.GetBytes(text);
+            var length = 0;
+            for (var index = 0; index < bytes.Length; index++)
+            {
+                var value = bytes[index];
+                if (value == '%')
+                {
+                    if (index + 2 >= bytes.Length
+                        || !Uri.IsHexDigit((char)bytes[index + 1])
+                        || !Uri.IsHexDigit((char)bytes[index + 2]))
+                    {
+                        return null;
+                    }
+
+                    value = (byte)((Uri.FromHex((char)bytes[index + 1]) << 4)
+                                   | Uri.FromHex((char)bytes[index + 2]));
+                    index += 2;
+                }
+
+                bytes[length++] = value;
+            }
+
+            return Utf8.IsValid(bytes.AsSpan(0, length))
+                ? Encoding.UTF8.GetString(bytes, 0, length)
+                : null;
         }
 
         private static Dictionary<string, JsonElement> Read(JsonElement root, string keyword)

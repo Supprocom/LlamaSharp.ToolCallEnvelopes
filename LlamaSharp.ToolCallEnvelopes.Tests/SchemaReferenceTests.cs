@@ -20,4 +20,40 @@ public sealed class SchemaReferenceTests
         grammar.Should().Contain(expected);
         grammar.Should().NotContain(expected == "from-defs" ? "from-definitions" : "from-defs\\");
     }
+
+    // Both "a b" and "a%20b" exist: the URI fragment %20 means the space.
+    [TestCase("#/$defs/a%20b", "space")]
+    [TestCase("#/$defs/a%2520b", "percent")]
+    [TestCase("#/%24defs/a%20b", "space")]
+    [TestCase("#/$defs/a b", "space")]
+    [TestCase("#/$defs/c%20d", "written")]
+    [TestCase("#/$defs/e%zz", "invalid-escape")]
+    [TestCase("#/$defs/f~1g", "slash")]
+    [TestCase("#/$defs/f/g", "slash")]
+    [TestCase("#/$defs/h~0i", "tilde")]
+    [TestCase("#/$defs%2Fa%20b", "space")]
+    public void Reference_IsPercentDecodedThenReadAsAPointer(string reference, string expected)
+    {
+        var schema = """
+            {"type":"object","properties":{"v":{"$ref":"REF"}},
+             "$defs":{"a b":{"const":"space"},"a%20b":{"const":"percent"},"c%20d":{"const":"written"},
+                      "e%zz":{"const":"invalid-escape"},"f/g":{"const":"slash"},"h~i":{"const":"tilde"}}}
+            """.Replace("REF", reference, StringComparison.Ordinal);
+
+        Unsupported(schema).Should().BeEmpty();
+        Grammar(schema).Should().Contain(expected);
+    }
+
+    [TestCase("#")]
+    [TestCase("#/$defs/%ff")]
+    [TestCase("#/$defs/%")]
+    [TestCase("#/properties/v")]
+    [TestCase("other.json#/$defs/a")]
+    public void Reference_ThatFindsNothing_IsRefused(string reference)
+    {
+        var schema = """{"type":"object","properties":{"v":{"$ref":"REF"}},"$defs":{"a":{"type":"string"}}}"""
+            .Replace("REF", reference, StringComparison.Ordinal);
+
+        Unsupported(schema).Should().Contain(entry => entry.Contains("$ref", StringComparison.Ordinal));
+    }
 }
