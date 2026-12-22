@@ -577,6 +577,56 @@
       ]
     },
     {
+      "name": "ref-literal-percent",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"50%":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/50%"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-space",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a%20b":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/a%20b"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-slash",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a%2Fb":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/a%2Fb"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-tilde",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"%7E1":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/%7E1"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-byte",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"%FF":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/%FF"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
       "name": "annotations",
       "tools": [
         {"name":"t","description":"Does one thing.","parameters":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","title":"Root","description":"Arguments.","$comment":"root","properties":{"v":{"type":"string","$comment":"c","default":"d","deprecated":true,"description":"Value.","examples":["e",{"deep":[1,2]}],"readOnly":false,"title":"T","writeOnly":false}},"required":["v"],"additionalProperties":false}}
@@ -1742,6 +1792,33 @@
       ],
       "diagnostics": [
         {"code":"InvalidConstraint","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "count-over-int32",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":2147483648}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "count-beyond-decimal",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":1e400}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "count-negative-fraction",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":5.5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
       ]
     },
     {

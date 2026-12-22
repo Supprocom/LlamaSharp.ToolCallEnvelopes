@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -638,6 +639,8 @@ internal sealed class SchemaCompiler
         return scientific.Length < fixedOrGeneral.Length ? scientific : fixedOrGeneral;
     }
 
+    // A reference is a URI fragment, so each segment is read percent-decoded first and then as
+    // written. Both readings are searched, which keeps every literally spelled name reachable.
     private bool TryResolveReference(
         string reference,
         out JsonElement target,
@@ -651,31 +654,89 @@ internal sealed class SchemaCompiler
         if (!reference.StartsWith("#/", StringComparison.Ordinal))
             return false;
 
-        foreach (var encodedSegment in reference[2..].Split('/'))
+        var segments = reference[2..].Split('/');
+        // An explicit stack, because a reference can be far longer than the call stack allows.
+        var pending = new Stack<(JsonElement Node, string Pointer, int Depth)>();
+        pending.Push((Tool.Parameters, string.Empty, 0));
+        while (pending.TryPop(out var current))
         {
-            if (!JsonPointers.TryUnescape(encodedSegment, out var segment))
-                return false;
-            if (target.ValueKind == JsonValueKind.Object)
+            if (current.Depth == segments.Length)
             {
-                if (!target.TryGetProperty(segment, out target))
-                    return false;
-            }
-            else if (target.ValueKind == JsonValueKind.Array
-                      && int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-                      && (segment == "0" || segment[0] != '0')
-                      && index >= 0
-                     && index < target.GetArrayLength())
-            {
-                target = target[index];
-            }
-            else
-            {
-                return false;
+                target = current.Node;
+                pointer = current.Pointer;
+                return true;
             }
 
-            pointer = JsonPointers.Property(pointer, segment);
+            // The reading pushed last is tried first.
+            var written = segments[current.Depth];
+            Follow(written);
+            if (PercentDecode(written) is { } decoded)
+                Follow(decoded);
+
+            void Follow(string encodedSegment)
+            {
+                if (JsonPointers.TryUnescape(encodedSegment, out var segment)
+                    && TryGetMember(current.Node, segment, out var member))
+                {
+                    pending.Push((
+                        member,
+                        JsonPointers.Property(current.Pointer, segment),
+                        current.Depth + 1));
+                }
+            }
         }
 
+        return false;
+    }
+
+    private static bool TryGetMember(JsonElement node, string segment, out JsonElement member)
+    {
+        member = default;
+        if (node.ValueKind == JsonValueKind.Object)
+            return node.TryGetProperty(segment, out member);
+
+        if (node.ValueKind != JsonValueKind.Array
+            || !int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+            || (segment != "0" && segment[0] == '0')
+            || index >= node.GetArrayLength())
+        {
+            return false;
+        }
+
+        member = node[index];
         return true;
+    }
+
+    // Null when nothing is escaped, an escape is malformed, or the bytes are not UTF-8.
+    private static string? PercentDecode(string segment)
+    {
+        if (!segment.Contains('%', StringComparison.Ordinal))
+            return null;
+
+        var bytes = Encoding.UTF8.GetBytes(segment);
+        var length = 0;
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            var value = bytes[index];
+            if (value == '%')
+            {
+                if (index + 2 >= bytes.Length
+                    || !Uri.IsHexDigit((char)bytes[index + 1])
+                    || !Uri.IsHexDigit((char)bytes[index + 2]))
+                {
+                    return null;
+                }
+
+                value = (byte)((Uri.FromHex((char)bytes[index + 1]) << 4)
+                               | Uri.FromHex((char)bytes[index + 2]));
+                index += 2;
+            }
+
+            bytes[length++] = value;
+        }
+
+        return Utf8.IsValid(bytes.AsSpan(0, length))
+            ? Encoding.UTF8.GetString(bytes, 0, length)
+            : null;
     }
 }
