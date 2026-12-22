@@ -29,6 +29,8 @@
 - When you cancel a run and a tool or observer answers with another exception, the run ends with OperationCanceledException, as documented, and holds that exception. Before, it returned a failure.
 - When a tool, the observer or the model throws an exception whose message can't be read, the run returns a failure that holds it. Before, reading the message threw out of the run.
 
+This version comes with version 4.0 of the Supprocom Commercial License.
+
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 Security support until December 2031</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</PackageProjectUrl>
