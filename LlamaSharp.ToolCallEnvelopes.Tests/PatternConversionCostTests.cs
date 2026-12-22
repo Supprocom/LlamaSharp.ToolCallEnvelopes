@@ -1,0 +1,46 @@
+using System.Diagnostics;
+using FluentAssertions;
+
+namespace LlamaSharp.ToolCallEnvelopes.Tests;
+
+[TestFixture]
+public sealed class PatternConversionCostTests
+{
+    // Each level used to copy everything inside it.
+    [Test]
+    public void DeeplyNestedGroups_AreConvertedInTime()
+    {
+        const int depth = 12_000;
+        var pattern = string.Concat(Enumerable.Repeat("(?:a", depth)) + "a"
+            + string.Concat(Enumerable.Repeat("|b)", depth));
+        var converted = false;
+        var used = TimeSpan.Zero;
+
+        // A stack of its own, so that the depth is not what is tried here.
+        var thread = new Thread(
+            () =>
+            {
+                var before = Process.GetCurrentProcess().TotalProcessorTime;
+                converted = LlamaSharpRegexToGrammar.TryConvert(pattern, out _);
+                used = Process.GetCurrentProcess().TotalProcessorTime - before;
+            },
+            64 * 1024 * 1024)
+        { IsBackground = true };
+        thread.Start();
+
+        thread.Join(TimeSpan.FromSeconds(60)).Should().BeTrue();
+        converted.Should().BeTrue();
+        used.Should().BeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    // .NET takes some of these as one class that goes on past the first ']',
+    // and refuses the others. None has a grammar that means what it says.
+    [TestCase("[z-a]")]
+    [TestCase("[]")]
+    [TestCase("[^]")]
+    [TestCase("[^][]")]
+    [TestCase("[][a]")]
+    [TestCase("[[:a:]")]
+    public void ClassThatCannotBeWritten_IsRefused(string pattern) =>
+        LlamaSharpRegexToGrammar.TryConvert(pattern, out _).Should().BeFalse();
+}
