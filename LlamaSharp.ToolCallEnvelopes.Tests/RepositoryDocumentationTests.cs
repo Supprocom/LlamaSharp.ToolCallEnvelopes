@@ -83,10 +83,10 @@ public sealed partial class RepositoryDocumentationTests
             "LlamaSharp.ToolCallEnvelopes",
             "LlamaSharp.ToolCallEnvelopes.csproj"));
         packageProject.Descendants("Version").Should().ContainSingle()
-            .Which.Value.Should().Be("0.2.5");
+            .Which.Value.Should().Be("0.2.6");
         File.ReadAllText(Path.Combine(root, "README.md"))
             .Should().Contain(
-                "dotnet add package Supprocom.LlamaSharp.ToolCallEnvelopes --version 0.2.5");
+                "dotnet add package Supprocom.LlamaSharp.ToolCallEnvelopes --version 0.2.6");
     }
 
     private static string[] PublicDocumentation()
