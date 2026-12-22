@@ -315,15 +315,19 @@ public static class LlamaSharpToolPromptBuilder
         sb.AppendLine("Parameters:");
         foreach (var parameter in properties.EnumerateObject())
         {
+            // A schema may be just true or false, which has no members to read.
+            var isObject = parameter.Value.ValueKind == JsonValueKind.Object;
             var typeName = "any";
-            if (parameter.Value.TryGetProperty("type", out var typeElement)
+            if (isObject
+                && parameter.Value.TryGetProperty("type", out var typeElement)
                 && typeElement.ValueKind == JsonValueKind.String)
             {
                 typeName = typeElement.GetString() ?? "any";
             }
 
             var description = string.Empty;
-            if (parameter.Value.TryGetProperty("description", out var descriptionElement)
+            if (isObject
+                && parameter.Value.TryGetProperty("description", out var descriptionElement)
                 && descriptionElement.ValueKind == JsonValueKind.String)
             {
                 description = descriptionElement.GetString() ?? string.Empty;
