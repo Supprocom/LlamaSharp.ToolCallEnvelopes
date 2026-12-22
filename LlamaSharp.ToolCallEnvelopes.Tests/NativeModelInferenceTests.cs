@@ -13,7 +13,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
 {
     private LLamaWeights _weights = null!;
     private ModelParams _modelParameters = null!;
-    private List<string> _controlTokens = [];
+    private List<string> _specialTokens = [];
 
     public static IEnumerable<TestFixtureData> EveryModel =>
         NativeModelFiles.Names.Select(name =>
@@ -46,7 +46,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
             Threads = Math.Max(1, Environment.ProcessorCount / 2),
         };
         _weights = LLamaWeights.LoadFromFile(_modelParameters);
-        _controlTokens = ReadControlTokens();
+        _specialTokens = ReadSpecialTokens();
     }
 
     [OneTimeTearDown]
@@ -75,7 +75,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
             {
                 AllowRefusal = allowRefusal,
                 Limits = limits,
-                SpecialTokens = _controlTokens,
+                SpecialTokens = _specialTokens,
             });
         var turn = plan.CreateTurn(
             "Return the shortest useful response allowed by OUTPUT_CONTRACT.",
@@ -118,10 +118,10 @@ public sealed class NativeModelInferenceTests(string modelFile)
     }
 
     [Test]
-    public void AToolResultHoldingEveryControlToken_TokenisesToNoControlToken()
+    public void AToolResultHoldingEverySpecialToken_TokenisesToNoSpecialToken()
     {
-        var content = string.Concat(_controlTokens);
-        ControlTokensIn(content).Should().NotBeEmpty();
+        var content = string.Concat(_specialTokens);
+        SpecialTokensIn(content).Should().NotBeEmpty();
         var plan = ToolEnvelopePlan.Compile(
             [EchoTool()],
             new ToolEnvelopePlanOptions
@@ -130,7 +130,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
                 {
                     MaxToolResultCharacters = content.Length,
                 },
-                SpecialTokens = _controlTokens,
+                SpecialTokens = _specialTokens,
             });
         var call = plan.CreateCall(0, "echo", TestCatalog.Json("{\"value\":\"ok\"}"));
 
@@ -142,29 +142,38 @@ public sealed class NativeModelInferenceTests(string modelFile)
                 ToolMessage.ToolResult(call, content),
             ]);
 
-        ControlTokensIn(turn.Prompt[^1].Content).Should().BeEmpty();
+        SpecialTokensIn(turn.Prompt[^1].Content).Should().BeEmpty();
     }
 
-    private List<string> ReadControlTokens()
+    private List<string> ReadSpecialTokens()
     {
-        var vocabulary = _weights.Vocab;
         var texts = new List<string>();
-        for (var index = 0; index < vocabulary.Count; index++)
+        for (var index = 0; index < _weights.Vocab.Count; index++)
         {
-            LLamaToken token = index;
-            if (token.IsControl(vocabulary)
-                && vocabulary.LLamaTokenToString(token, true) is { Length: > 0 } text)
-            {
+            if (MarkerText(index) is { } text)
                 texts.Add(text);
-            }
         }
 
         return texts;
     }
 
-    private LLamaToken[] ControlTokensIn(string text) =>
+    // The text of a token of a kind llama.cpp looks for inside ordinary text. Some vocabularies
+    // list runs of spaces and line breaks, which are no marker.
+    private string? MarkerText(LLamaToken token)
+    {
+        const LLamaTokenAttr special =
+            LLamaTokenAttr.Control | LLamaTokenAttr.UserDefined | LLamaTokenAttr.Unknown;
+        var vocabulary = _weights.Vocab;
+        if ((token.GetAttributes(vocabulary) & special) == 0)
+            return null;
+
+        var text = vocabulary.LLamaTokenToString(token, true);
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    private LLamaToken[] SpecialTokensIn(string text) =>
         _weights.Tokenize(text, false, true, Encoding.UTF8)
-            .Where(token => token.IsControl(_weights.Vocab))
+            .Where(token => MarkerText(token) is not null)
             .ToArray();
 
     private async Task<string> InferAsync(
