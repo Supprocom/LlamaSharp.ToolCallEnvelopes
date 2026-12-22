@@ -1,0 +1,283 @@
+interface ILlamaSharpToolExecutor
+ILlamaSharpToolExecutor: System.Collections.Generic.IAsyncEnumerable<string> InferAsync(ToolEnvelopeTurn turn, System.Threading.CancellationToken cancellationToken = default)
+sealed class ToolCall
+ToolCall: System.Text.Json.JsonElement Arguments { get; }
+ToolCall: int Index { get; }
+ToolCall: string Name { get; }
+sealed class ToolChoice
+ToolChoice: implements System.IEquatable<ToolChoice>
+ToolChoice: ToolChoiceKind Kind { get; }
+ToolChoice: bool Equals(ToolChoice? other)
+ToolChoice: bool Equals(object? obj)
+ToolChoice: int GetHashCode()
+ToolChoice: static ToolChoice Auto { get; }
+ToolChoice: static ToolChoice Named(string toolName)
+ToolChoice: static ToolChoice None { get; }
+ToolChoice: static ToolChoice Required { get; }
+ToolChoice: static bool op_Equality(ToolChoice? left, ToolChoice? right)
+ToolChoice: static bool op_Inequality(ToolChoice? left, ToolChoice? right)
+ToolChoice: string ToString()
+ToolChoice: string? ToolName { get; }
+enum ToolChoiceKind : int
+ToolChoiceKind: Auto = 0
+ToolChoiceKind: None = 1
+ToolChoiceKind: Required = 2
+ToolChoiceKind: Named = 3
+sealed class ToolDefinition
+ToolDefinition: System.Text.Json.JsonElement Parameters { get; }
+ToolDefinition: static ToolDefinition Create(string name, string description, System.Text.Json.JsonElement parameters)
+ToolDefinition: static ToolDefinition Parse(string name, string description, string parametersJson)
+ToolDefinition: string Description { get; }
+ToolDefinition: string Name { get; }
+delegate ToolDispatcher
+ToolDispatcher: System.Threading.Tasks.ValueTask<string> Invoke(ToolCall call, System.Threading.CancellationToken cancellationToken)
+sealed record ToolEnvelopeError
+ToolEnvelopeError: implements System.IEquatable<ToolEnvelopeError>
+ToolEnvelopeError: ToolEnvelopeErrorCode Code { get; init; }
+ToolEnvelopeError: constructor(ToolEnvelopeErrorCode Code, string Message, string JsonPointer, string PayloadPreview)
+ToolEnvelopeError: static bool op_Equality(ToolEnvelopeError? left, ToolEnvelopeError? right)
+ToolEnvelopeError: static bool op_Inequality(ToolEnvelopeError? left, ToolEnvelopeError? right)
+ToolEnvelopeError: string JsonPointer { get; init; }
+ToolEnvelopeError: string Message { get; init; }
+ToolEnvelopeError: string PayloadPreview { get; init; }
+ToolEnvelopeError: void Deconstruct(out ToolEnvelopeErrorCode Code, out string Message, out string JsonPointer, out string PayloadPreview)
+enum ToolEnvelopeErrorCode : int
+ToolEnvelopeErrorCode: EmptyOutput = 0
+ToolEnvelopeErrorCode: OutputTooLarge = 1
+ToolEnvelopeErrorCode: MalformedJson = 2
+ToolEnvelopeErrorCode: ExpectedObject = 3
+ToolEnvelopeErrorCode: DuplicateProperty = 4
+ToolEnvelopeErrorCode: UnknownProperty = 5
+ToolEnvelopeErrorCode: InvalidPropertyType = 6
+ToolEnvelopeErrorCode: EmptyText = 7
+ToolEnvelopeErrorCode: TextTooLarge = 8
+ToolEnvelopeErrorCode: RefusalNotAllowed = 9
+ToolEnvelopeErrorCode: EmptyRefusal = 10
+ToolEnvelopeErrorCode: RefusalTooLarge = 11
+ToolEnvelopeErrorCode: ToolCallsNotAllowed = 12
+ToolEnvelopeErrorCode: ToolCallsRequired = 13
+ToolEnvelopeErrorCode: EmptyToolCalls = 14
+ToolEnvelopeErrorCode: TooManyToolCalls = 15
+ToolEnvelopeErrorCode: InvalidToolCall = 16
+ToolEnvelopeErrorCode: UnknownTool = 17
+ToolEnvelopeErrorCode: WrongTool = 18
+ToolEnvelopeErrorCode: InvalidArguments = 19
+ToolEnvelopeErrorCode: SchemaViolation = 20
+sealed class ToolEnvelopeException
+ToolEnvelopeException: base System.Exception
+ToolEnvelopeException: implements System.Runtime.Serialization.ISerializable
+ToolEnvelopeException: ToolEnvelopeError Error { get; }
+sealed record ToolEnvelopeLimits
+ToolEnvelopeLimits: implements System.IEquatable<ToolEnvelopeLimits>
+ToolEnvelopeLimits: constructor()
+ToolEnvelopeLimits: int MaxCatalogPromptCharacters { get; init; } = 4096
+ToolEnvelopeLimits: int MaxDiagnosticPreviewCharacters { get; init; } = 512
+ToolEnvelopeLimits: int MaxEnumTextCharacters { get; init; } = 4096
+ToolEnvelopeLimits: int MaxEnumValues { get; init; } = 64
+ToolEnvelopeLimits: int MaxEnvelopeCharacters { get; init; } = 65536
+ToolEnvelopeLimits: int MaxFinalTextCharacters { get; init; } = 8192
+ToolEnvelopeLimits: int MaxGeneratedArrayItems { get; init; } = 32
+ToolEnvelopeLimits: int MaxGeneratedNumberCharacters { get; init; } = 128
+ToolEnvelopeLimits: int MaxGeneratedStringCharacters { get; init; } = 2048
+ToolEnvelopeLimits: int MaxParameterDescriptionCharacters { get; init; } = 512
+ToolEnvelopeLimits: int MaxPropertiesPerObject { get; init; } = 32
+ToolEnvelopeLimits: int MaxRefusalCharacters { get; init; } = 1024
+ToolEnvelopeLimits: int MaxSchemaDepth { get; init; } = 8
+ToolEnvelopeLimits: int MaxSchemaRules { get; init; } = 256
+ToolEnvelopeLimits: int MaxToolDescriptionCharacters { get; init; } = 512
+ToolEnvelopeLimits: int MaxToolResultCharacters { get; init; } = 32768
+ToolEnvelopeLimits: int MaxToolSchemaCharacters { get; init; } = 32768
+ToolEnvelopeLimits: int MaxTools { get; init; } = 16
+ToolEnvelopeLimits: static ToolEnvelopeLimits Constrained { get; } = new()
+ToolEnvelopeLimits: static bool op_Equality(ToolEnvelopeLimits? left, ToolEnvelopeLimits? right)
+ToolEnvelopeLimits: static bool op_Inequality(ToolEnvelopeLimits? left, ToolEnvelopeLimits? right)
+abstract class ToolEnvelopeOutcome
+sealed class ToolEnvelopeOutcome.AssistantMessage
+ToolEnvelopeOutcome.AssistantMessage: base ToolEnvelopeOutcome.Final
+ToolEnvelopeOutcome.AssistantMessage: string Text { get; }
+abstract class ToolEnvelopeOutcome.Final
+ToolEnvelopeOutcome.Final: base ToolEnvelopeOutcome
+sealed class ToolEnvelopeOutcome.Refusal
+ToolEnvelopeOutcome.Refusal: base ToolEnvelopeOutcome.Final
+ToolEnvelopeOutcome.Refusal: string Reason { get; }
+sealed class ToolEnvelopeOutcome.ToolRequest
+ToolEnvelopeOutcome.ToolRequest: base ToolEnvelopeOutcome
+ToolEnvelopeOutcome.ToolRequest: System.Collections.Generic.IReadOnlyList<ToolCall> Calls { get; }
+sealed class ToolEnvelopePlan
+ToolEnvelopePlan: System.Collections.Generic.IReadOnlyList<ToolDefinition> Tools { get; }
+ToolEnvelopePlan: ToolCall CreateCall(int index, string name, System.Text.Json.JsonElement arguments)
+ToolEnvelopePlan: ToolEnvelopePlanMetrics Metrics { get; }
+ToolEnvelopePlan: ToolEnvelopePlanOptions Options { get; }
+ToolEnvelopePlan: ToolEnvelopeTurn CreateTurn(string systemPrompt, System.Collections.Generic.IEnumerable<ToolMessage> messages, ToolChoice? choice = null)
+ToolEnvelopePlan: static ToolEnvelopePlan Compile(System.Collections.Generic.IEnumerable<ToolDefinition> tools, ToolEnvelopePlanOptions? options = null)
+sealed record ToolEnvelopePlanDiagnostic
+ToolEnvelopePlanDiagnostic: implements System.IEquatable<ToolEnvelopePlanDiagnostic>
+ToolEnvelopePlanDiagnostic: ToolEnvelopePlanDiagnosticCode Code { get; init; }
+ToolEnvelopePlanDiagnostic: constructor(ToolEnvelopePlanDiagnosticCode Code, string Message, string JsonPointer, string? ToolName = null)
+ToolEnvelopePlanDiagnostic: static bool op_Equality(ToolEnvelopePlanDiagnostic? left, ToolEnvelopePlanDiagnostic? right)
+ToolEnvelopePlanDiagnostic: static bool op_Inequality(ToolEnvelopePlanDiagnostic? left, ToolEnvelopePlanDiagnostic? right)
+ToolEnvelopePlanDiagnostic: string JsonPointer { get; init; }
+ToolEnvelopePlanDiagnostic: string Message { get; init; }
+ToolEnvelopePlanDiagnostic: string? ToolName { get; init; }
+ToolEnvelopePlanDiagnostic: void Deconstruct(out ToolEnvelopePlanDiagnosticCode Code, out string Message, out string JsonPointer, out string? ToolName)
+enum ToolEnvelopePlanDiagnosticCode : int
+ToolEnvelopePlanDiagnosticCode: InvalidLimit = 0
+ToolEnvelopePlanDiagnosticCode: TooManyTools = 1
+ToolEnvelopePlanDiagnosticCode: DuplicateToolName = 2
+ToolEnvelopePlanDiagnosticCode: DescriptionTooLong = 3
+ToolEnvelopePlanDiagnosticCode: SchemaTooLarge = 4
+ToolEnvelopePlanDiagnosticCode: InvalidSchema = 5
+ToolEnvelopePlanDiagnosticCode: DuplicateSchemaProperty = 6
+ToolEnvelopePlanDiagnosticCode: NonObjectSchema = 7
+ToolEnvelopePlanDiagnosticCode: OpenObject = 8
+ToolEnvelopePlanDiagnosticCode: UnsupportedKeyword = 9
+ToolEnvelopePlanDiagnosticCode: InvalidConstraint = 10
+ToolEnvelopePlanDiagnosticCode: InvalidRequiredProperty = 11
+ToolEnvelopePlanDiagnosticCode: UnknownReference = 12
+ToolEnvelopePlanDiagnosticCode: CircularReference = 13
+ToolEnvelopePlanDiagnosticCode: SchemaTooDeep = 14
+ToolEnvelopePlanDiagnosticCode: TooManyProperties = 15
+ToolEnvelopePlanDiagnosticCode: TooManyEnumValues = 16
+ToolEnvelopePlanDiagnosticCode: EnumTextTooLong = 17
+ToolEnvelopePlanDiagnosticCode: TooManySchemaRules = 18
+ToolEnvelopePlanDiagnosticCode: CatalogPromptTooLarge = 19
+sealed class ToolEnvelopePlanException
+ToolEnvelopePlanException: base System.Exception
+ToolEnvelopePlanException: implements System.Runtime.Serialization.ISerializable
+ToolEnvelopePlanException: System.Collections.Generic.IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics { get; }
+sealed record ToolEnvelopePlanMetrics
+ToolEnvelopePlanMetrics: implements System.IEquatable<ToolEnvelopePlanMetrics>
+ToolEnvelopePlanMetrics: constructor(string CatalogFingerprint, int ToolCount, int CatalogPromptCharacters, int SchemaRuleCount, int MaximumSchemaDepth)
+ToolEnvelopePlanMetrics: int CatalogPromptCharacters { get; init; }
+ToolEnvelopePlanMetrics: int MaximumSchemaDepth { get; init; }
+ToolEnvelopePlanMetrics: int SchemaRuleCount { get; init; }
+ToolEnvelopePlanMetrics: int ToolCount { get; init; }
+ToolEnvelopePlanMetrics: static bool op_Equality(ToolEnvelopePlanMetrics? left, ToolEnvelopePlanMetrics? right)
+ToolEnvelopePlanMetrics: static bool op_Inequality(ToolEnvelopePlanMetrics? left, ToolEnvelopePlanMetrics? right)
+ToolEnvelopePlanMetrics: string CatalogFingerprint { get; init; }
+ToolEnvelopePlanMetrics: void Deconstruct(out string CatalogFingerprint, out int ToolCount, out int CatalogPromptCharacters, out int SchemaRuleCount, out int MaximumSchemaDepth)
+sealed record ToolEnvelopePlanOptions
+ToolEnvelopePlanOptions: implements System.IEquatable<ToolEnvelopePlanOptions>
+ToolEnvelopePlanOptions: ToolEnvelopeLimits Limits { get; init; } = new()
+ToolEnvelopePlanOptions: bool AllowRefusal { get; init; } = false
+ToolEnvelopePlanOptions: constructor()
+ToolEnvelopePlanOptions: int MaxCallsPerTurn { get; init; } = 1
+ToolEnvelopePlanOptions: static bool op_Equality(ToolEnvelopePlanOptions? left, ToolEnvelopePlanOptions? right)
+ToolEnvelopePlanOptions: static bool op_Inequality(ToolEnvelopePlanOptions? left, ToolEnvelopePlanOptions? right)
+static class ToolEnvelopeRunner
+ToolEnvelopeRunner: static System.Threading.Tasks.Task<ToolRunResult> RunAsync(ILlamaSharpToolExecutor executor, ToolEnvelopePlan plan, string systemPrompt, System.Collections.Generic.IEnumerable<ToolMessage> messages, ToolDispatcher dispatch, ToolRunOptions? options = null, System.Threading.CancellationToken cancellationToken = default)
+sealed class ToolEnvelopeStreamReader
+ToolEnvelopeStreamReader: System.Collections.Generic.IReadOnlyList<ToolEnvelopeStreamUpdate> Feed(string fragment)
+ToolEnvelopeStreamReader: ToolEnvelopeOutcome Complete()
+ToolEnvelopeStreamReader: bool TryComplete([NotNullWhen(true)] out ToolEnvelopeOutcome? outcome, [NotNullWhen(false)] out ToolEnvelopeError? error)
+abstract class ToolEnvelopeStreamUpdate
+sealed class ToolEnvelopeStreamUpdate.AssistantTextDelta
+ToolEnvelopeStreamUpdate.AssistantTextDelta: base ToolEnvelopeStreamUpdate
+ToolEnvelopeStreamUpdate.AssistantTextDelta: string Text { get; }
+sealed class ToolEnvelopeStreamUpdate.RefusalDelta
+ToolEnvelopeStreamUpdate.RefusalDelta: base ToolEnvelopeStreamUpdate
+ToolEnvelopeStreamUpdate.RefusalDelta: string Text { get; }
+sealed class ToolEnvelopeStreamUpdate.ToolArgumentsDelta
+ToolEnvelopeStreamUpdate.ToolArgumentsDelta: base ToolEnvelopeStreamUpdate
+ToolEnvelopeStreamUpdate.ToolArgumentsDelta: int CallIndex { get; }
+ToolEnvelopeStreamUpdate.ToolArgumentsDelta: string Json { get; }
+sealed class ToolEnvelopeTurn
+ToolEnvelopeTurn: System.Collections.Generic.IReadOnlyList<ToolMessage> Prompt { get; }
+ToolEnvelopeTurn: ToolChoice Choice { get; }
+ToolEnvelopeTurn: ToolEnvelopeOutcome Parse(string output)
+ToolEnvelopeTurn: ToolEnvelopeStreamReader CreateStreamReader()
+ToolEnvelopeTurn: ToolEnvelopeTurnMetrics Metrics { get; }
+ToolEnvelopeTurn: bool TryParse(string output, [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome, [NotNullWhen(false)] out ToolEnvelopeError? error)
+ToolEnvelopeTurn: string Grammar { get; }
+ToolEnvelopeTurn: string GrammarCacheKey { get; }
+sealed record ToolEnvelopeTurnMetrics
+ToolEnvelopeTurnMetrics: implements System.IEquatable<ToolEnvelopeTurnMetrics>
+ToolEnvelopeTurnMetrics: constructor(int PromptCharacters, int GrammarCharacters)
+ToolEnvelopeTurnMetrics: int GrammarCharacters { get; init; }
+ToolEnvelopeTurnMetrics: int PromptCharacters { get; init; }
+ToolEnvelopeTurnMetrics: static bool op_Equality(ToolEnvelopeTurnMetrics? left, ToolEnvelopeTurnMetrics? right)
+ToolEnvelopeTurnMetrics: static bool op_Inequality(ToolEnvelopeTurnMetrics? left, ToolEnvelopeTurnMetrics? right)
+ToolEnvelopeTurnMetrics: void Deconstruct(out int PromptCharacters, out int GrammarCharacters)
+sealed class ToolExecution
+ToolExecution: ToolCall Call { get; }
+ToolExecution: int TurnIndex { get; }
+ToolExecution: string Result { get; }
+sealed class ToolMessage
+ToolMessage: System.Collections.Generic.IReadOnlyList<ToolCall> Calls { get; }
+ToolMessage: ToolCall? AnsweredCall { get; }
+ToolMessage: ToolMessageRole Role { get; }
+ToolMessage: static ToolMessage Assistant(string text)
+ToolMessage: static ToolMessage AssistantCalls(System.Collections.Generic.IEnumerable<ToolCall> calls)
+ToolMessage: static ToolMessage ToolResult(ToolCall call, string content)
+ToolMessage: static ToolMessage User(string text)
+ToolMessage: string Content { get; }
+enum ToolMessageRole : int
+ToolMessageRole: System = 0
+ToolMessageRole: User = 1
+ToolMessageRole: Assistant = 2
+ToolMessageRole: Tool = 3
+abstract class ToolRunEvent
+ToolRunEvent: int AttemptIndex { get; }
+ToolRunEvent: int TurnIndex { get; }
+sealed class ToolRunEvent.AssistantTextDelta
+ToolRunEvent.AssistantTextDelta: base ToolRunEvent
+ToolRunEvent.AssistantTextDelta: string Text { get; }
+sealed class ToolRunEvent.AttemptAccepted
+ToolRunEvent.AttemptAccepted: base ToolRunEvent
+ToolRunEvent.AttemptAccepted: ToolEnvelopeOutcome Outcome { get; }
+sealed class ToolRunEvent.AttemptRejected
+ToolRunEvent.AttemptRejected: base ToolRunEvent
+ToolRunEvent.AttemptRejected: ToolEnvelopeError Error { get; }
+sealed class ToolRunEvent.AttemptStarted
+ToolRunEvent.AttemptStarted: base ToolRunEvent
+ToolRunEvent.AttemptStarted: ToolChoice Choice { get; }
+sealed class ToolRunEvent.RefusalDelta
+ToolRunEvent.RefusalDelta: base ToolRunEvent
+ToolRunEvent.RefusalDelta: string Text { get; }
+sealed class ToolRunEvent.ToolArgumentsDelta
+ToolRunEvent.ToolArgumentsDelta: base ToolRunEvent
+ToolRunEvent.ToolArgumentsDelta: int CallIndex { get; }
+ToolRunEvent.ToolArgumentsDelta: string Json { get; }
+sealed class ToolRunEvent.ToolDispatchCompleted
+ToolRunEvent.ToolDispatchCompleted: base ToolRunEvent
+ToolRunEvent.ToolDispatchCompleted: ToolExecution Execution { get; }
+sealed class ToolRunEvent.ToolDispatchStarted
+ToolRunEvent.ToolDispatchStarted: base ToolRunEvent
+ToolRunEvent.ToolDispatchStarted: ToolCall Call { get; }
+sealed class ToolRunFailure
+ToolRunFailure: System.Exception? Exception { get; }
+ToolRunFailure: ToolEnvelopeError? EnvelopeError { get; }
+ToolRunFailure: ToolRunFailureCode Code { get; }
+ToolRunFailure: int AttemptIndex { get; }
+ToolRunFailure: int TurnIndex { get; }
+ToolRunFailure: string Message { get; }
+enum ToolRunFailureCode : int
+ToolRunFailureCode: InferenceFailed = 0
+ToolRunFailureCode: InvalidModelOutput = 1
+ToolRunFailureCode: ToolExecutionFailed = 2
+ToolRunFailureCode: ToolResultWasNull = 3
+ToolRunFailureCode: ToolResultTooLarge = 4
+ToolRunFailureCode: ModelTurnLimitReached = 5
+ToolRunFailureCode: ObserverFailed = 6
+delegate ToolRunObserver
+ToolRunObserver: System.Threading.Tasks.ValueTask Invoke(ToolRunEvent update, System.Threading.CancellationToken cancellationToken)
+sealed record ToolRunOptions
+ToolRunOptions: implements System.IEquatable<ToolRunOptions>
+ToolRunOptions: ToolChoice FollowUpChoice { get; init; } = ToolChoice.Auto
+ToolRunOptions: ToolChoice InitialChoice { get; init; } = ToolChoice.Auto
+ToolRunOptions: ToolRunObserver? Observer { get; init; } = null
+ToolRunOptions: constructor()
+ToolRunOptions: int MaxAttemptsPerTurn { get; init; } = 2
+ToolRunOptions: int MaxModelTurns { get; init; } = 4
+ToolRunOptions: static bool op_Equality(ToolRunOptions? left, ToolRunOptions? right)
+ToolRunOptions: static bool op_Inequality(ToolRunOptions? left, ToolRunOptions? right)
+abstract class ToolRunResult
+ToolRunResult: System.Collections.Generic.IReadOnlyList<ToolExecution> Executions { get; }
+ToolRunResult: System.Collections.Generic.IReadOnlyList<ToolMessage> Conversation { get; }
+ToolRunResult: System.TimeSpan Elapsed { get; }
+sealed class ToolRunResult.Completed
+ToolRunResult.Completed: base ToolRunResult
+ToolRunResult.Completed: ToolEnvelopeOutcome.Final Outcome { get; }
+sealed class ToolRunResult.Failed
+ToolRunResult.Failed: base ToolRunResult
+ToolRunResult.Failed: ToolRunFailure Failure { get; }

@@ -27,8 +27,9 @@ public sealed class PublicApiContractTests
         if (differences.Length > 0)
         {
             Assert.Fail(
-                "The public API differs from PublicApi.txt, and a removed or changed line breaks "
-                + "users (- is missing from the library, + is new):"
+                "A removed or changed line breaks users. A new line can break them too, for "
+                + "example a new member of an interface they implement; once it is intended, add "
+                + "it to PublicApi.txt. Lines missing from the library (-) and new lines (+):"
                 + Environment.NewLine + string.Join(Environment.NewLine, differences));
         }
     }
@@ -50,7 +51,8 @@ public sealed class PublicApiContractTests
     private static IEnumerable<string> DescribeType(Type type)
     {
         var name = Name(type);
-        yield return $"{TypeKind(type)} {name}";
+        var underlying = type.IsEnum ? $" : {Display(Enum.GetUnderlyingType(type))}" : string.Empty;
+        yield return $"{TypeKind(type)} {name}{underlying}";
 
         if (type.IsEnum)
         {
@@ -241,7 +243,7 @@ public sealed class PublicApiContractTests
     }
 
     private static string TypeKind(Type type) =>
-        type.IsEnum ? $"enum : {Display(Enum.GetUnderlyingType(type))}"
+        type.IsEnum ? "enum"
         : type.IsInterface ? "interface"
         : type.IsSubclassOf(typeof(MulticastDelegate)) ? "delegate"
         : (type.IsAbstract && type.IsSealed ? "static "
