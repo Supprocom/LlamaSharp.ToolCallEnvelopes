@@ -20,6 +20,9 @@ internal sealed class SchemaKeywordReader
         "writeOnly",
     };
 
+    private static readonly ExactNumber LargestCount =
+        ExactNumber.Parse(int.MaxValue.ToString(CultureInfo.InvariantCulture));
+
     private readonly SchemaCompilationContext _context;
 
     internal SchemaKeywordReader(SchemaCompilationContext context) => _context = context;
@@ -382,19 +385,23 @@ internal sealed class SchemaKeywordReader
         if (!schema.TryGetProperty(propertyName, out var value))
             return defaultValue;
 
-        // TryGetInt32 throws on a value that is not a number.
-        if (value.ValueKind != JsonValueKind.Number
-            || !value.TryGetInt32(out var number)
-            || number < 0)
+        // JSON Schema counts 5.0 and 1e1 as integers, so the value decides, not the spelling.
+        if (!TryReadNumber(value, out var number)
+            || !number.IsInteger
+            || number.Negative
+            || number.CompareTo(LargestCount) > 0)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"{propertyName} must be a non-negative 32-bit integer.",
+                $"{propertyName} must be an integer from 0 to {int.MaxValue}.",
                 JsonPointers.Property(pointer, propertyName));
             return defaultValue;
         }
 
-        return number;
+        return (int)decimal.Parse(
+            number.ToJsonText(),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture);
     }
 
     internal ExactNumber? ReadBound(
