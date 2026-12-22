@@ -34,10 +34,6 @@ Security support until December 2031</PackageReleaseNotes>
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="LlamaSharp.ToolCallEnvelopes.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

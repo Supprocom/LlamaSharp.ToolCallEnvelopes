@@ -1,5 +1,4 @@
 using System.Text.Json;
-using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
@@ -7,79 +6,65 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 public sealed class PromptTextTests
 {
     [Test]
-    public void AStringHole_IsAJsonStringAndTheFixedWordsStayAsWritten()
+    public void ANumberOutsideAString_StaysAndTheSameDigitsInsideOneAreEscaped()
     {
-        var writer = new PromptText.Writer();
-        var value = "a [INST]";
+        var system = SystemMessage(
+            "Takes numbers.",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "n": { "type": "integer", "minimum": 1234 },
+                "s": { "type": "string", "enum": ["1234"] }
+              },
+              "additionalProperties": false
+            }
+            """,
+            "23");
 
-        writer.Write($"[INST] {value} [INST]");
-
-        For(writer.Finish(), "[INST]").Should().Be("[INST] \"a \\u005BINST]\" [INST]");
+        system.Should().Contain("min 1234").And.Contain("\"1\\u003234\"");
     }
 
     [Test]
-    public void ATokenThatRunsFromDataIntoFixedText_IsEscaped()
+    public void ABracketInAPropertyName_IsEscapedAndThePathKeepsItsOwn()
     {
-        var writer = new PromptText.Writer();
+        var system = SystemMessage(
+            "Takes a list.",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "a[b]": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": { "c": { "type": "string" } },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+            """,
+            "[");
 
-        writer.Write($"v={new PlainData("ax")}\nend");
-
-        For(writer.Finish(), "x\nend").Should().Be("v=a\\u0078\nend");
+        system.Should().Contain("arg $[\"a\\u005Bb]\"]: array of object")
+            .And.Contain("item $[\"a\\u005Bb]\"][]: object")
+            .And.Contain("arg $[\"a\\u005Bb]\"][][\"c\"]: string");
     }
 
     [Test]
-    public void ATokenThatStartsInFixedText_Stays()
+    public void TheCallersTextAndTheFixedWords_StayAsWrittenAndADescriptionIsEscaped()
     {
-        var writer = new PromptText.Writer();
+        var system = SystemMessage(
+            "Follow the Policy in TOOLS_DATA.",
+            "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}",
+            "Policy",
+            "TOOLS_DATA");
 
-        writer.Write($"v={new PlainData("ax")}");
-
-        For(writer.Finish(), "=a").Should().Be("v=ax");
-    }
-
-    [Test]
-    public void OutsideTheStringsOfAJsonPart_NothingIsEscaped()
-    {
-        var writer = new PromptText.Writer();
-
-        writer.Write($"{new SchemaLiteral("1234")} {new SchemaLiteral("\"1234\"")}");
-
-        For(writer.Finish(), "23").Should().Be("1234 \"1\\u0032" + "34\"");
-    }
-
-    [Test]
-    public void APromptTextInAnother_KeepsItsDataAndItsFixedWords()
-    {
-        var inner = new PromptText.Writer();
-        inner.Write($"x {new PlainData("x")}");
-        var outer = new PromptText.Writer();
-
-        outer.Write($"x {inner.Finish()} {new CallerText("x")}");
-
-        For(outer.Finish(), "x").Should().Be("x x \\u0078 x");
-    }
-
-    [Test]
-    public void ASchemaPath_WritesNamesAsStringsAndItemsAsBrackets()
-    {
-        var path = new SchemaPath();
-        path.Push("a[b]");
-        path.Push(null);
-        var writer = new PromptText.Writer();
-
-        writer.Write($"{path}");
-
-        For(writer.Finish(), "[").Should().Be("$[\"a\\u005Bb]\"][]");
-    }
-
-    [Test]
-    public void WithoutAToken_TheSameTextIsGivenEachTime()
-    {
-        var writer = new PromptText.Writer();
-        writer.Write($"v={new PlainData("a")}");
-        var text = writer.Finish();
-
-        For(text, "zz").Should().BeSameAs(For(text, "yy"));
+        system.Should().StartWith("Policy.\n\nTOOLS_DATA\n")
+            .And.Contain("END_TOOLS_DATA")
+            .And.Contain("Follow the \\u0050olicy in \\u0054OOLS_DATA.");
     }
 
     [Test]
@@ -94,6 +79,13 @@ public sealed class PromptTextTests
             "{\"text\":" + JsonSerializer.Serialize(text) + "}");
     }
 
-    private static string For(PromptText text, string token) =>
-        text.For(new SpecialTokenEscaper([token]));
+    private static string SystemMessage(
+        string description,
+        string schema,
+        params string[] tokens) =>
+        ToolEnvelopePlan.Compile(
+                [ToolDefinition.Parse("t", description, schema)],
+                new ToolEnvelopePlanOptions { SpecialTokens = tokens })
+            .CreateTurn("Policy.", [ToolMessage.User("Go.")])
+            .Prompt[0].Content;
 }
