@@ -8,86 +8,183 @@ namespace LlamaSharp.ToolCallEnvelopes;
 /// check. A .NET expression cannot do this: without backtracking it refuses
 /// repetition counts that the grammar takes.
 /// </summary>
+/// <remarks>
+/// The text is read once, one character at a time, keeping every distinct way
+/// of going on. Nothing is read twice and nothing here recurses, so neither a
+/// long reply nor a deeply nested pattern can hold up or end the process.
+/// </remarks>
 internal abstract class LlamaSharpPatternMatcher
 {
+    // A pattern can be written so that the ways of going on multiply with
+    // the text. Such a check is given up, and the call refused, rather than
+    // holding up the reply. Patterns that do not do that stay below this at
+    // every length: a fixed number of steps, and more for each character.
+    private const long StepsForAnyText = 4_000_000;
+    private const long StepsPerCharacter = 40;
+
+    private LlamaSharpPatternMatcher(bool canBeEmpty) => CanBeEmpty = canBeEmpty;
+
+    private bool CanBeEmpty { get; }
+
     public bool IsMatch(string text)
     {
+        var search = new Search(StepsForAnyText + StepsPerCharacter * text.Length);
+        var ways = new List<Rest?> { search.Before(this, null) };
+        var waiting = new List<Rest>();
+
         // By code point, as the grammar counts.
-        var runes = new List<int>(text.Length);
         foreach (var rune in text.EnumerateRunes())
-            runes.Add(rune.Value);
-
-        return Step(runes, [0]).Contains(runes.Count);
-    }
-
-    // The places in the text where a match can end, when it starts at any of
-    // the given places. No place is listed twice.
-    protected abstract List<int> Step(List<int> text, List<int> from);
-
-    public sealed class Character(Func<int, bool> accepts) : LlamaSharpPatternMatcher
-    {
-        protected override List<int> Step(List<int> text, List<int> from)
         {
-            var to = new List<int>(from.Count);
-            foreach (var at in from)
+            search.Expand(ways, waiting);
+            ways.Clear();
+            foreach (var rest in waiting)
             {
-                if (at < text.Count && accepts(text[at]))
-                    to.Add(at + 1);
+                if (((Character)rest.Part).Accepts(rune.Value))
+                    ways.Add(rest.Then);
             }
 
-            return to;
+            if (ways.Count == 0 || search.GivenUp)
+                return false;
         }
+
+        return search.Expand(ways, waiting) && !search.GivenUp;
     }
 
-    public sealed class Sequence(LlamaSharpPatternMatcher[] parts) : LlamaSharpPatternMatcher
+    // What is left to match: a part, then whatever comes after it. Null is the
+    // end of the pattern. Minimum and maximum are what is left of a repetition.
+    private sealed record Rest(
+        LlamaSharpPatternMatcher Part, int Minimum, int? Maximum, Rest? Then);
+
+    private sealed class Search(long allowed)
     {
-        protected override List<int> Step(List<int> text, List<int> from)
+        // One object for each distinct rest, so that equal ways are one way.
+        private readonly Dictionary<(LlamaSharpPatternMatcher, int, int?, Rest?), Rest> _made =
+            new(new ByReference());
+        private readonly HashSet<Rest> _seen = new(ReferenceEqualityComparer.Instance);
+        private readonly Stack<Rest?> _open = new();
+        private long _steps;
+
+        public bool GivenUp => _steps > allowed;
+
+        public Rest Make(LlamaSharpPatternMatcher part, int minimum, int? maximum, Rest? then)
         {
-            foreach (var part in parts)
+            var key = (part, minimum, maximum, then);
+            if (!_made.TryGetValue(key, out var rest))
+                _made.Add(key, rest = new Rest(part, minimum, maximum, then));
+            return rest;
+        }
+
+        public Rest Before(LlamaSharpPatternMatcher part, Rest? then)
+        {
+            if (part is not Repeat repeat)
+                return Make(part, 0, 0, then);
+
+            // Rounds that can be empty need not be made at all.
+            var minimum = repeat.Part.CanBeEmpty ? 0 : repeat.Minimum;
+            return Make(part, minimum, repeat.Maximum, then);
+        }
+
+        // Follows every way up to the next character it needs. Returns whether
+        // one of them is at the end of the pattern.
+        public bool Expand(List<Rest?> ways, List<Rest> waiting)
+        {
+            var atEnd = false;
+            waiting.Clear();
+            _seen.Clear();
+            foreach (var way in ways)
+                _open.Push(way);
+
+            while (_open.TryPop(out var rest))
             {
-                if (from.Count == 0)
+                if (rest is null)
+                {
+                    atEnd = true;
+                    continue;
+                }
+
+                if (++_steps > allowed)
+                {
+                    _open.Clear();
                     break;
-                from = part.Step(text, from);
+                }
+
+                if (!_seen.Add(rest))
+                    continue;
+
+                switch (rest.Part)
+                {
+                    case Character:
+                        waiting.Add(rest);
+                        break;
+                    case Sequence sequence:
+                        var next = rest.Then;
+                        for (var i = sequence.Parts.Length - 1; i >= 0; i--)
+                            next = Before(sequence.Parts[i], next);
+                        _open.Push(next);
+                        break;
+                    case Choice choice:
+                        foreach (var branch in choice.Branches)
+                            _open.Push(Before(branch, rest.Then));
+                        break;
+                    case Repeat repeat:
+                        if (rest.Minimum == 0)
+                            _open.Push(rest.Then);
+                        if (rest.Maximum != 0)
+                        {
+                            var again = Make(
+                                repeat,
+                                Math.Max(rest.Minimum - 1, 0),
+                                rest.Maximum - 1,
+                                rest.Then);
+                            _open.Push(Before(repeat.Part, again));
+                        }
+
+                        break;
+                }
             }
 
-            return from;
+            return atEnd;
+        }
+
+        private sealed class ByReference : IEqualityComparer<(LlamaSharpPatternMatcher, int, int?, Rest?)>
+        {
+            public bool Equals(
+                (LlamaSharpPatternMatcher, int, int?, Rest?) x,
+                (LlamaSharpPatternMatcher, int, int?, Rest?) y) =>
+                ReferenceEquals(x.Item1, y.Item1) && x.Item2 == y.Item2 && x.Item3 == y.Item3
+                && ReferenceEquals(x.Item4, y.Item4);
+
+            public int GetHashCode((LlamaSharpPatternMatcher, int, int?, Rest?) value) =>
+                HashCode.Combine(
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Item1),
+                    value.Item2,
+                    value.Item3,
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Item4));
         }
     }
 
-    public sealed class Choice(LlamaSharpPatternMatcher[] branches) : LlamaSharpPatternMatcher
+    public sealed class Character(Func<int, bool> accepts) : LlamaSharpPatternMatcher(false)
     {
-        protected override List<int> Step(List<int> text, List<int> from)
-        {
-            var to = new HashSet<int>();
-            foreach (var branch in branches)
-                to.UnionWith(branch.Step(text, from));
-            return [.. to];
-        }
+        public Func<int, bool> Accepts { get; } = accepts;
+    }
+
+    public sealed class Sequence(LlamaSharpPatternMatcher[] parts)
+        : LlamaSharpPatternMatcher(Array.TrueForAll(parts, part => part.CanBeEmpty))
+    {
+        public LlamaSharpPatternMatcher[] Parts { get; } = parts;
+    }
+
+    public sealed class Choice(LlamaSharpPatternMatcher[] branches)
+        : LlamaSharpPatternMatcher(Array.Exists(branches, branch => branch.CanBeEmpty))
+    {
+        public LlamaSharpPatternMatcher[] Branches { get; } = branches;
     }
 
     public sealed class Repeat(LlamaSharpPatternMatcher part, int minimum, int? maximum)
-        : LlamaSharpPatternMatcher
+        : LlamaSharpPatternMatcher(minimum == 0 || part.CanBeEmpty)
     {
-        protected override List<int> Step(List<int> text, List<int> from)
-        {
-            var rounds = 0;
-            var fresh = from;
-            var growing = false;
-            while (!growing && rounds < minimum && from.Count > 0)
-            {
-                var next = part.Step(text, from);
-                rounds++;
-                // Once a round loses no place, later ones lose none either,
-                // and only the new places need another round.
-                growing = next.Count >= from.Count && new HashSet<int>(next).IsSupersetOf(from);
-                fresh = growing ? next.Except(from).ToList() : next;
-                from = next;
-            }
-
-            var reached = new HashSet<int>(from);
-            for (; fresh.Count > 0 && (maximum is null || rounds < maximum); rounds++)
-                fresh = part.Step(text, fresh).Where(reached.Add).ToList();
-            return [.. reached];
-        }
+        public LlamaSharpPatternMatcher Part { get; } = part;
+        public int Minimum { get; } = minimum;
+        public int? Maximum { get; } = maximum;
     }
 }
