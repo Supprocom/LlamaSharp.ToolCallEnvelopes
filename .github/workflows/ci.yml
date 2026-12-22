@@ -68,3 +68,56 @@ jobs:
         run: >-
           dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
           -- test-native artifacts/package
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore LlamaSharp.ToolCallEnvelopes.slnx
+
+      - name: Build without warnings
+        run: >-
+          dotnet build LlamaSharp.ToolCallEnvelopes.slnx
+          --configuration Release --no-restore
+
+      - name: Test
+        run: >-
+          dotnet test LlamaSharp.ToolCallEnvelopes.Tests/LlamaSharp.ToolCallEnvelopes.Tests.csproj
+          --configuration Release --no-build
+          --filter "TestCategory!=NativeModel"
+          --logger "console;verbosity=minimal"
+
+      - name: Pack
+        run: >-
+          dotnet pack LlamaSharp.ToolCallEnvelopes/LlamaSharp.ToolCallEnvelopes.csproj
+          --configuration Release --no-build
+          --output artifacts/package
+
+      - name: Test isolated package consumer
+        run: >-
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- test-consumer artifacts/package
+
+      - name: Test native package consumer
+        run: >-
+          dotnet run --project eng/ReleaseChecks/ReleaseChecks.csproj --configuration Release
+          -- test-native artifacts/package
