@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
@@ -79,6 +80,18 @@ public sealed class PromptTextTests
         var text = writer.Finish();
 
         For(text, "zz").Should().BeSameAs(For(text, "yy"));
+    }
+
+    [Test]
+    public void AHole_IsWrittenAsTheJsonSerializerWritesIt()
+    {
+        var text = new string(Enumerable.Range(0, char.MaxValue)
+            .Select(code => (char)code)
+            .Where(character => !char.IsSurrogate(character))
+            .ToArray()) + "\ud83d\ude00";
+
+        ToolMessage.Assistant(text).Content.Should().Be(
+            "{\"text\":" + JsonSerializer.Serialize(text) + "}");
     }
 
     private static string For(PromptText text, string token) =>

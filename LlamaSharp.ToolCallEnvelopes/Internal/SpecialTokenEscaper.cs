@@ -16,6 +16,9 @@ internal sealed class SpecialTokenEscaper
             _tokens = SearchValues.Create(tokens.ToArray(), StringComparison.Ordinal);
     }
 
+    // For messages made outside a plan, which has the tokens.
+    internal static SpecialTokenEscaper None { get; } = new([]);
+
     internal string InText(string text) => Escape(text, insideStringsOnly: false);
 
     // For JSON text, or lines of plain text whose quotes all belong to serialized strings. Only

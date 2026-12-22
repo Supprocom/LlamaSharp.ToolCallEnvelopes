@@ -48,12 +48,11 @@ internal static class ToolEnvelopePlanCompiler
         var readOnlyTools = Array.AsReadOnly(toolArray);
         var readOnlyCompiled = Array.AsReadOnly(compiledTools.ToArray());
         var limit = options.Limits.MaxCatalogPromptCharacters;
-        var catalog = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled, limit) is { } built
-            ? escaper.InJson(built)
-            : null;
-        if (catalog is null || catalog.Length > limit)
+        var catalogLength = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled, limit)
+            ?.For(escaper).Length;
+        if (catalogLength is null || catalogLength > limit)
         {
-            var used = catalog is null ? $"more than {limit}" : $"{catalog.Length}";
+            var used = catalogLength is null ? $"more than {limit}" : $"{catalogLength}";
             diagnostics.Add(new ToolEnvelopePlanDiagnostic(
                 ToolEnvelopePlanDiagnosticCode.CatalogPromptTooLarge,
                 $"The semantic catalog uses {used} characters; the plan limit is {limit}.",
@@ -63,11 +62,11 @@ internal static class ToolEnvelopePlanCompiler
         }
 
         var fingerprint = CanonicalJson.ComputeCatalogFingerprint(readOnlyTools, options);
-        var variants = CompileVariants(readOnlyCompiled, options, fingerprint, escaper);
+        var variants = CompileVariants(readOnlyCompiled, options, fingerprint);
         var metrics = new ToolEnvelopePlanMetrics(
             fingerprint,
             readOnlyTools.Count,
-            catalog.Length,
+            catalogLength.Value,
             readOnlyCompiled.Sum(tool => tool.SchemaRuleCount),
             readOnlyCompiled.Count == 0
                 ? 0
@@ -152,8 +151,7 @@ internal static class ToolEnvelopePlanCompiler
     private static IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> CompileVariants(
         IReadOnlyList<CompiledTool> tools,
         ToolEnvelopePlanOptions options,
-        string fingerprint,
-        SpecialTokenEscaper escaper)
+        string fingerprint)
     {
         var choices = new List<ToolChoice> { ToolChoice.Auto, ToolChoice.None };
         if (tools.Count > 0)
@@ -182,15 +180,12 @@ internal static class ToolEnvelopePlanCompiler
             variants.Add(choice, new CompiledTurnVariant(
                 choice,
                 readOnlySelected,
-                escaper.InJson(
-                    SemanticPromptBuilder.BuildCatalog(
-                        readOnlySelected,
-                        options.Limits.MaxCatalogPromptCharacters)
-                    ?? throw new UnreachableException(
-                        "A selection is never longer than the whole catalog, which fits the "
-                        + "limit.")),
-                escaper.InJson(
-                    SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options)),
+                SemanticPromptBuilder.BuildCatalog(
+                    readOnlySelected,
+                    options.Limits.MaxCatalogPromptCharacters)
+                ?? throw new UnreachableException(
+                    "A selection is never longer than the whole catalog, which fits the limit."),
+                SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options),
                 grammar,
                 cacheKey));
         }
