@@ -80,6 +80,12 @@ public sealed record ToolEnvelopePlanOptions
 
     /// <summary>Structural and memory limits for the plan.</summary>
     public ToolEnvelopeLimits Limits { get; init; } = ToolEnvelopeLimits.Constrained;
+
+    /// <summary>
+    /// The texts of the special tokens in the model's vocabulary, which the prompt then never
+    /// holds inside quoted data.
+    /// </summary>
+    public IReadOnlyList<string> SpecialTokens { get; init; } = [];
 }
 
 /// <summary>Stable costs measured while compiling a plan.</summary>

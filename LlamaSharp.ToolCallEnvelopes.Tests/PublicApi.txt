@@ -158,6 +158,7 @@ ToolEnvelopePlanMetrics: string CatalogFingerprint { get; init; }
 ToolEnvelopePlanMetrics: void Deconstruct(out string CatalogFingerprint, out int ToolCount, out int CatalogPromptCharacters, out int SchemaRuleCount, out int MaximumSchemaDepth)
 sealed record ToolEnvelopePlanOptions
 ToolEnvelopePlanOptions: implements System.IEquatable<ToolEnvelopePlanOptions>
+ToolEnvelopePlanOptions: System.Collections.Generic.IReadOnlyList<string> SpecialTokens { get; init; } = []
 ToolEnvelopePlanOptions: ToolEnvelopeLimits Limits { get; init; } = new()
 ToolEnvelopePlanOptions: bool AllowRefusal { get; init; } = false
 ToolEnvelopePlanOptions: constructor()

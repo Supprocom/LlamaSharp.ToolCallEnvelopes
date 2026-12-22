@@ -234,6 +234,7 @@ public sealed class PublicApiContractTests
         return value switch
         {
             string text => $"\"{text}\"",
+            System.Collections.ICollection { Count: 0 } => "[]",
             bool flag => flag ? "true" : "false",
             ToolChoice choice => $"ToolChoice.{choice}",
             ToolEnvelopeLimits limits when limits == new ToolEnvelopeLimits() => "new()",

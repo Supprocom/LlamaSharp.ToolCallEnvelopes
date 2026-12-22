@@ -88,6 +88,15 @@ internal static class CanonicalJson
             writer.WriteBoolean("allow_refusal", options.AllowRefusal);
             writer.WriteNumber("max_calls_per_turn", options.MaxCallsPerTurn);
             WriteLimits(writer, options.Limits);
+            // Written only when given, since only then can the prompt differ.
+            if (options.SpecialTokens.Count > 0)
+            {
+                writer.WriteStartArray("special_tokens");
+                foreach (var token in options.SpecialTokens)
+                    writer.WriteStringValue(JsonStringUnicode.ShowUnpairedSurrogates(token));
+                writer.WriteEndArray();
+            }
+
             writer.WriteStartArray("tools");
             foreach (var tool in tools)
             {

@@ -22,6 +22,15 @@ internal static class ToolEnvelopePlanCompiler
         ValidateOptions(options, diagnostics);
         ThrowIfInvalid(diagnostics);
 
+        // The plan keeps its own copy. An empty text matches nothing and is left out.
+        if (options.SpecialTokens.Count > 0)
+        {
+            var tokens = options.SpecialTokens.Where(token => token.Length > 0).ToArray();
+            options = options with { SpecialTokens = Array.AsReadOnly(tokens) };
+        }
+
+        var escaper = new SpecialTokenEscaper(options.SpecialTokens);
+
         var toolArray = tools.ToArray();
         var nullIndex = Array.FindIndex(toolArray, tool => tool is null);
         if (nullIndex >= 0)
@@ -39,7 +48,9 @@ internal static class ToolEnvelopePlanCompiler
         var readOnlyTools = Array.AsReadOnly(toolArray);
         var readOnlyCompiled = Array.AsReadOnly(compiledTools.ToArray());
         var limit = options.Limits.MaxCatalogPromptCharacters;
-        var catalog = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled, limit);
+        var catalog = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled, limit) is { } built
+            ? escaper.InJson(built)
+            : null;
         if (catalog is null || catalog.Length > limit)
         {
             var used = catalog is null ? $"more than {limit}" : $"{catalog.Length}";
@@ -52,7 +63,7 @@ internal static class ToolEnvelopePlanCompiler
         }
 
         var fingerprint = CanonicalJson.ComputeCatalogFingerprint(readOnlyTools, options);
-        var variants = CompileVariants(readOnlyCompiled, options, fingerprint);
+        var variants = CompileVariants(readOnlyCompiled, options, fingerprint, escaper);
         var metrics = new ToolEnvelopePlanMetrics(
             fingerprint,
             readOnlyTools.Count,
@@ -67,7 +78,8 @@ internal static class ToolEnvelopePlanCompiler
             readOnlyCompiled,
             options,
             metrics,
-            variants);
+            variants,
+            escaper);
     }
 
     private static void ValidateCatalog(
@@ -140,7 +152,8 @@ internal static class ToolEnvelopePlanCompiler
     private static IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> CompileVariants(
         IReadOnlyList<CompiledTool> tools,
         ToolEnvelopePlanOptions options,
-        string fingerprint)
+        string fingerprint,
+        SpecialTokenEscaper escaper)
     {
         var choices = new List<ToolChoice> { ToolChoice.Auto, ToolChoice.None };
         if (tools.Count > 0)
@@ -169,12 +182,15 @@ internal static class ToolEnvelopePlanCompiler
             variants.Add(choice, new CompiledTurnVariant(
                 choice,
                 readOnlySelected,
-                SemanticPromptBuilder.BuildCatalog(
-                    readOnlySelected,
-                    options.Limits.MaxCatalogPromptCharacters)
+                escaper.InJson(
+                    SemanticPromptBuilder.BuildCatalog(
+                        readOnlySelected,
+                        options.Limits.MaxCatalogPromptCharacters)
                     ?? throw new UnreachableException(
-                        "A selection is never longer than the whole catalog, which fits the limit."),
-                SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options),
+                        "A selection is never longer than the whole catalog, which fits the "
+                        + "limit.")),
+                escaper.InJson(
+                    SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options)),
                 grammar,
                 cacheKey));
         }
@@ -186,6 +202,15 @@ internal static class ToolEnvelopePlanCompiler
         ToolEnvelopePlanOptions options,
         List<ToolEnvelopePlanDiagnostic> diagnostics)
     {
+        if (options.SpecialTokens is null || options.SpecialTokens.Any(token => token is null))
+        {
+            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
+                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+                "ToolEnvelopePlanOptions.SpecialTokens cannot be null or hold null. Leave it "
+                + "empty or list the texts of the model's special tokens.",
+                string.Empty));
+        }
+
         if (options.Limits is null)
         {
             diagnostics.Add(new ToolEnvelopePlanDiagnostic(

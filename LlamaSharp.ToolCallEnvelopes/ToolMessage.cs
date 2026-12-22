@@ -54,6 +54,9 @@ public sealed class ToolMessage
         _toolResultContent
         ?? throw new UnreachableException("A message that answers a call keeps the result text.");
 
+    internal ToolMessage WithContent(string content) =>
+        new(Role, content, Calls, AnsweredCall, _toolResultContent);
+
     /// <summary>Creates one user message.</summary>
     public static ToolMessage User(string text) =>
         new(ToolMessageRole.User, RequireText(text, nameof(text)));

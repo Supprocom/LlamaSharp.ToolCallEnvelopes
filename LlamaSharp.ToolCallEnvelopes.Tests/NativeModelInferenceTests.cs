@@ -1,6 +1,7 @@
 using System.Text;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using LLama.Sampling;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
@@ -12,6 +13,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
 {
     private LLamaWeights _weights = null!;
     private ModelParams _modelParameters = null!;
+    private List<string> _controlTokens = [];
 
     public static IEnumerable<TestFixtureData> EveryModel =>
         NativeModelFiles.Names.Select(name =>
@@ -44,6 +46,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
             Threads = Math.Max(1, Environment.ProcessorCount / 2),
         };
         _weights = LLamaWeights.LoadFromFile(_modelParameters);
+        _controlTokens = ReadControlTokens();
     }
 
     [OneTimeTearDown]
@@ -66,10 +69,14 @@ public sealed class NativeModelInferenceTests(string modelFile)
             MaxRefusalCharacters = 64,
             MaxGeneratedStringCharacters = 32,
         };
-        var plan = TestCatalog.Plan(
-            allowRefusal: allowRefusal,
-            limits: limits,
-            tools: [EchoTool(), LookupTool()]);
+        var plan = ToolEnvelopePlan.Compile(
+            [EchoTool(), LookupTool()],
+            new ToolEnvelopePlanOptions
+            {
+                AllowRefusal = allowRefusal,
+                Limits = limits,
+                SpecialTokens = _controlTokens,
+            });
         var turn = plan.CreateTurn(
             "Return the shortest useful response allowed by OUTPUT_CONTRACT.",
             [ToolMessage.User(RequestFor(choice))],
@@ -109,6 +116,56 @@ public sealed class NativeModelInferenceTests(string modelFile)
                     + "new policy's legal outcome before running release validation.");
         }
     }
+
+    [Test]
+    public void AToolResultHoldingEveryControlToken_TokenisesToNoControlToken()
+    {
+        var content = string.Concat(_controlTokens);
+        ControlTokensIn(content).Should().NotBeEmpty();
+        var plan = ToolEnvelopePlan.Compile(
+            [EchoTool()],
+            new ToolEnvelopePlanOptions
+            {
+                Limits = ToolEnvelopeLimits.Constrained with
+                {
+                    MaxToolResultCharacters = content.Length,
+                },
+                SpecialTokens = _controlTokens,
+            });
+        var call = plan.CreateCall(0, "echo", TestCatalog.Json("{\"value\":\"ok\"}"));
+
+        var turn = plan.CreateTurn(
+            "Policy.",
+            [
+                ToolMessage.User("Request."),
+                ToolMessage.AssistantCalls([call]),
+                ToolMessage.ToolResult(call, content),
+            ]);
+
+        ControlTokensIn(turn.Prompt[^1].Content).Should().BeEmpty();
+    }
+
+    private List<string> ReadControlTokens()
+    {
+        var vocabulary = _weights.Vocab;
+        var texts = new List<string>();
+        for (var index = 0; index < vocabulary.Count; index++)
+        {
+            LLamaToken token = index;
+            if (token.IsControl(vocabulary)
+                && vocabulary.LLamaTokenToString(token, true) is { Length: > 0 } text)
+            {
+                texts.Add(text);
+            }
+        }
+
+        return texts;
+    }
+
+    private LLamaToken[] ControlTokensIn(string text) =>
+        _weights.Tokenize(text, false, true, Encoding.UTF8)
+            .Where(token => token.IsControl(_weights.Vocab))
+            .ToArray();
 
     private async Task<string> InferAsync(
         ToolEnvelopeTurn turn,

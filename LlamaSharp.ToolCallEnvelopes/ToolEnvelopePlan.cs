@@ -16,19 +16,22 @@ public sealed class ToolEnvelopePlan
     private readonly IReadOnlyList<CompiledTool> _compiledTools;
     private readonly IReadOnlyDictionary<string, CompiledTool> _toolsByName;
     private readonly IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> _variants;
+    private readonly SpecialTokenEscaper _escaper;
 
     internal ToolEnvelopePlan(
         IReadOnlyList<ToolDefinition> tools,
         IReadOnlyList<CompiledTool> compiledTools,
         ToolEnvelopePlanOptions options,
         ToolEnvelopePlanMetrics metrics,
-        IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> variants)
+        IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> variants,
+        SpecialTokenEscaper escaper)
     {
         Tools = tools;
         _compiledTools = compiledTools;
         Options = options;
         Metrics = metrics;
         _variants = variants;
+        _escaper = escaper;
         _toolsByName = new ReadOnlyDictionary<string, CompiledTool>(
             compiledTools.ToDictionary(tool => tool.Definition.Name, StringComparer.Ordinal));
     }
@@ -262,19 +265,19 @@ public sealed class ToolEnvelopePlan
         {
             ToolMessage.System(system),
         };
-        prompt.AddRange(messages);
+        prompt.AddRange(messages.Select(WithoutSpecialTokens));
 
         if (repair is not null)
         {
-            prompt.Add(ToolMessage.RawAssistant(
-                CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview)));
+            prompt.Add(ToolMessage.RawAssistant(_escaper.InText(
+                CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview))));
             prompt.Add(ToolMessage.PackageUser(
                 "RETRY_DATA\n"
                 + $"error_code={repair.Error.Code}\n"
-                + $"json_pointer={CanonicalJson.EscapeForPrompt(
-                    CreateDiagnosticPreview(repair.Error.JsonPointer))}\n"
-                + $"message={CanonicalJson.SerializeString(
-                    CreateDiagnosticPreview(repair.Error.Message))}\n"
+                + $"json_pointer={_escaper.InText(CanonicalJson.EscapeForPrompt(
+                    CreateDiagnosticPreview(repair.Error.JsonPointer)))}\n"
+                + $"message={_escaper.InJson(CanonicalJson.SerializeString(
+                    CreateDiagnosticPreview(repair.Error.Message)))}\n"
                 + "END_RETRY_DATA\n"
                 + "Return one new object that follows OUTPUT_CONTRACT."));
         }
@@ -287,6 +290,17 @@ public sealed class ToolEnvelopePlan
             new ToolEnvelopeTurnMetrics(
                 readOnlyPrompt.Sum(message => message.Content.Length),
                 variant.Grammar.Length));
+    }
+
+    // Assistant and tool messages are canonical JSON that quotes data. The caller's own user
+    // text stays as written.
+    private ToolMessage WithoutSpecialTokens(ToolMessage message)
+    {
+        if (message.Role is not (ToolMessageRole.Assistant or ToolMessageRole.Tool))
+            return message;
+
+        var content = _escaper.InJson(message.Content);
+        return ReferenceEquals(content, message.Content) ? message : message.WithContent(content);
     }
 
     private void ValidateHistory(IReadOnlyList<ToolMessage> messages)
