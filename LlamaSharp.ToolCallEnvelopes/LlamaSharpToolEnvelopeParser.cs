@@ -48,10 +48,22 @@ public static class LlamaSharpToolEnvelopeParser
                 "$",
                 ex);
         }
+        catch (ArgumentException ex)
+        {
+            // A raw unpaired surrogate cannot be turned into UTF-8.
+            throw BuildException(
+                "Envelope output is not valid Unicode.",
+                json,
+                "InvalidJson",
+                "$",
+                ex);
+        }
 
         using (document)
         {
             var root = document.RootElement;
+            if (!JsonUnicode.IsValid(root))
+                Throw("Envelope output is not valid Unicode.", json, "InvalidJson");
             if (root.ValueKind != JsonValueKind.Object)
                 Throw("Envelope root must be a JSON object.", json, "RootNotObject");
 
