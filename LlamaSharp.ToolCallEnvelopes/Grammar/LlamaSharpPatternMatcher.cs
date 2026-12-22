@@ -17,16 +17,21 @@ internal abstract class LlamaSharpPatternMatcher
 {
     // A pattern can be written so that the ways of going on multiply with
     // the text. Such a check is given up, and the call refused, rather than
-    // holding up the reply. Patterns that do not do that stay below this at
-    // every length: a fixed number of steps, and more for each character.
+    // going on without end: a fixed number of steps, and more for each
+    // character. llama.cpp loads no pattern with as many optional copies as
+    // its repetition threshold, so about that many ways can be open at one
+    // character of a pattern that it does load.
     private const long StepsForAnyText = 4_000_000;
-    private const long StepsPerCharacter = 40;
+    private const long StepsPerCharacter = LlamaSharpRegexToGrammar.LlamaRepetitionThreshold;
+
+    // Below this the ways that have ended are not worth clearing out.
+    private const int RestsKeptAnyway = 10_000;
 
     private LlamaSharpPatternMatcher(bool canBeEmpty) => CanBeEmpty = canBeEmpty;
 
     private bool CanBeEmpty { get; }
 
-    public bool IsMatch(string text)
+    public bool IsMatch(string text, CancellationToken cancellationToken = default)
     {
         var search = new Search(StepsForAnyText + StepsPerCharacter * text.Length);
         var ways = new List<Rest?> { search.Before(this, null) };
@@ -35,6 +40,7 @@ internal abstract class LlamaSharpPatternMatcher
         // By code point, as the grammar counts.
         foreach (var rune in text.EnumerateRunes())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             search.Expand(ways, waiting);
             ways.Clear();
             foreach (var rest in waiting)
@@ -45,6 +51,9 @@ internal abstract class LlamaSharpPatternMatcher
 
             if (ways.Count == 0 || search.GivenUp)
                 return false;
+
+            waiting.Clear();
+            search.Forget(ways);
         }
 
         return search.Expand(ways, waiting) && !search.GivenUp;
@@ -64,7 +73,31 @@ internal abstract class LlamaSharpPatternMatcher
         private readonly Stack<Rest?> _open = new();
         private long _steps;
 
+        private int _left;
+
         public bool GivenUp => _steps > allowed;
+
+        // Every rest ever made is held so that equal ways stay one. Those
+        // that no way leads to any more are dropped once they are the most.
+        public void Forget(List<Rest?> ways)
+        {
+            if (_made.Count <= Math.Max(RestsKeptAnyway, 2L * _left))
+                return;
+
+            var reachable = new HashSet<Rest>(ReferenceEqualityComparer.Instance);
+            foreach (var way in ways)
+            {
+                for (var rest = way; rest is not null && reachable.Add(rest); rest = rest.Then)
+                {
+                }
+            }
+
+            _made.Clear();
+            _seen.Clear();
+            foreach (var rest in reachable)
+                _made.Add((rest.Part, rest.Minimum, rest.Maximum, rest.Then), rest);
+            _left = reachable.Count;
+        }
 
         public Rest Make(LlamaSharpPatternMatcher part, int minimum, int? maximum, Rest? then)
         {

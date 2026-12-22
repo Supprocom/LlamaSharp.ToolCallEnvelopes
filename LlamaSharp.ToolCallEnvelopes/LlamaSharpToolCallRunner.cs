@@ -457,7 +457,7 @@ public static class LlamaSharpToolCallRunner
                 // Every call is checked before any is carried out. The grammar
                 // cannot be relied on to have been applied.
                 if (result.Kind == ToolEnvelopeResultMode.ToolCalls)
-                    CheckToolCalls(result.ToolCalls, turnToolChoice, options, tools, raw.ToString());
+                    CheckToolCalls(result.ToolCalls, turnToolChoice, options, tools, raw.ToString(), cancellationToken);
             }
             catch (LlamaSharpToolEnvelopeException ex)
             {
@@ -541,7 +541,8 @@ public static class LlamaSharpToolCallRunner
         ToolChoice choice,
         LlamaSharpToolRunOptions options,
         IReadOnlyList<ToolDefinition> tools,
-        string payload)
+        string payload,
+        CancellationToken cancellationToken)
     {
         LlamaSharpToolEnvelopeException Refuse(string code, string message, string path) =>
             new(code, message, payload, path);
@@ -577,7 +578,8 @@ public static class LlamaSharpToolCallRunner
                 continue;
 
             using var arguments = JsonDocument.Parse(call.ArgumentsJson);
-            if (!ToolArgumentValidator.TryValidate(tool.ParametersSchema, arguments.RootElement, out var below))
+            if (!ToolArgumentValidator.TryValidate(
+                    tool.ParametersSchema, arguments.RootElement, out var below, cancellationToken))
             {
                 throw Refuse(
                     "SchemaViolation",

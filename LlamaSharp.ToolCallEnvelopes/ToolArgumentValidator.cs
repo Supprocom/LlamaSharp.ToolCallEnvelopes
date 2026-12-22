@@ -26,16 +26,25 @@ internal sealed class ToolArgumentValidator
     private readonly Dictionary<string, LlamaSharpPatternMatcher?> _patterns = new(StringComparer.Ordinal);
     private int _failedAt = -1;
 
-    private ToolArgumentValidator(JsonElement root) =>
+    private readonly CancellationToken _cancellationToken;
+
+    private ToolArgumentValidator(JsonElement root, CancellationToken cancellationToken)
+    {
         _definitions = new Converter.SchemaDefinitions(root);
+        _cancellationToken = cancellationToken;
+    }
 
     /// <summary>
     /// On failure, <paramref name="path"/> leads from the arguments to the
     /// value that did not match.
     /// </summary>
-    public static bool TryValidate(JsonElement schema, JsonElement arguments, out string path)
+    public static bool TryValidate(
+        JsonElement schema,
+        JsonElement arguments,
+        out string path,
+        CancellationToken cancellationToken = default)
     {
-        var validator = new ToolArgumentValidator(schema);
+        var validator = new ToolArgumentValidator(schema, cancellationToken);
         if (validator.Matches(schema, arguments, 0))
         {
             path = string.Empty;
@@ -258,7 +267,7 @@ internal sealed class ToolArgumentValidator
                 _patterns.Add(source, matcher);
             }
 
-            return matcher is not null && matcher.IsMatch(text);
+            return matcher is not null && matcher.IsMatch(text, _cancellationToken);
         }
 
         var length = 0;
