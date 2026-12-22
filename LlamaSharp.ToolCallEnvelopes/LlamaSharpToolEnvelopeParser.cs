@@ -341,11 +341,49 @@ public static class LlamaSharpToolEnvelopeParser
             }
 
             var args = ReadRequiredObject(callElement, argsName!, payload, $"{callPath}.{argsName}");
+            if (FindRepeatedProperty(args) is { } repeated)
+            {
+                Throw(
+                    "Tool call arguments repeat a property.",
+                    payload,
+                    "DuplicateProperty",
+                    $"{callPath}.{argsName}{repeated}");
+            }
+
             calls.Add(new ToolCall(id, name, args.GetRawText()));
             index++;
         }
 
         return calls;
+    }
+
+    // Returns the path of a repeated property below the element. The path is
+    // only built once one is found. The parser limits how deep this goes.
+    private static string? FindRepeatedProperty(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!seen.Add(property.Name))
+                    return "." + property.Name;
+                if (FindRepeatedProperty(property.Value) is { } below)
+                    return "." + property.Name + below;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                if (FindRepeatedProperty(item) is { } below)
+                    return $"[{index}]{below}";
+                index++;
+            }
+        }
+
+        return null;
     }
 
     private static void ValidateRootProperties(

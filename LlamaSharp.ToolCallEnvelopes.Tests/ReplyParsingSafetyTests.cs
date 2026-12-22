@@ -37,6 +37,39 @@ public sealed class ReplyParsingSafetyTests
         LlamaSharpToolEnvelopeParser.Parse(reply).Kind.Should().Be(ToolEnvelopeResultMode.Message);
     }
 
+    [TestCase("""{"a":1,"a":2}""", "$.tool_calls[0].arguments.a")]
+    [TestCase("""{"a":1,"\u0061":2}""", "$.tool_calls[0].arguments.a")]
+    [TestCase("""{"o":[0,{"k":1,"k":1}]}""", "$.tool_calls[0].arguments.o[1].k")]
+    public void TryParse_RepeatedArgumentProperty_IsRefused(string arguments, string path)
+    {
+        var result = LlamaSharpToolEnvelopeParser.TryParse(Calls(("t", arguments)));
+
+        result.Error!.Code.Should().Be("DuplicateProperty");
+        result.Error.JsonPath.Should().Be(path);
+    }
+
+    [TestCase("""{"a":1,"A":2}""")]
+    [TestCase("""{"a":{"a":1},"b":[{"a":1},{"a":2}]}""")]
+    public void Parse_SameNameInDifferentObjects_IsAccepted(string arguments)
+    {
+        LlamaSharpToolEnvelopeParser.Parse(Calls(("t", arguments))).ToolCalls.Should().ContainSingle();
+    }
+
+    [Test]
+    public async Task TryRunAsync_RepeatedArgumentProperty_RunsNothing()
+    {
+        var dispatched = 0;
+
+        var result = await LlamaSharpToolCallRunner.TryRunAsync(
+            new ScriptedExecutor(Calls(("t", """{"a":"x","a":"y"}"""))),
+            [],
+            [Tool("""{"type":"object","properties":{"a":{"type":"string"}}}""")],
+            (_, _) => { dispatched++; return Task.FromResult("ok"); });
+
+        result.Error!.Code.Should().Be("DuplicateProperty");
+        dispatched.Should().Be(0);
+    }
+
     [TestCase("""{"text":"\ud800"}""")]
     [TestCase("""{"tool_calls":[{"id":"c","name":"t","arguments":{"a":"\ud800"}}]}""")]
     public async Task TryRunAsync_UnpairedSurrogate_IsAnOrdinaryError(string reply)
