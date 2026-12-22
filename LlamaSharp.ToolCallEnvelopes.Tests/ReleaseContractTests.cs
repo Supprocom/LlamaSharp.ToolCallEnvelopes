@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
-// Schemas, replies and saved calls as a released version handled them. A file under Contracts
-// describes what users of that release rely on, so a failure is fixed in the library.
+// Schemas, replies and saved calls as a released version handled them. A failure with an accepted
+// schema, a reply or a saved call is fixed in the library. A refused schema may be accepted later
+// on purpose, and then its case leaves the file.
 [TestFixture]
 public sealed class ReleaseContractTests
 {
