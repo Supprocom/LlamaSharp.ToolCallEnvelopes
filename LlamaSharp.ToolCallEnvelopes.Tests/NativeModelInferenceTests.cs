@@ -5,12 +5,17 @@ using LLama.Sampling;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
-[TestFixture]
+[TestFixtureSource(nameof(EveryModel))]
 [Category("NativeModel")]
-public sealed class NativeModelInferenceTests
+[NonParallelizable]
+public sealed class NativeModelInferenceTests(string modelFile)
 {
     private LLamaWeights _weights = null!;
     private ModelParams _modelParameters = null!;
+
+    public static IEnumerable<TestFixtureData> EveryModel =>
+        NativeModelFiles.Names.Select(name =>
+            new TestFixtureData(name).SetArgDisplayNames(Path.GetFileNameWithoutExtension(name)));
 
     public static IEnumerable<TestCaseData> EveryPolicyAndRefusalSetting
     {
@@ -29,20 +34,7 @@ public sealed class NativeModelInferenceTests
     [OneTimeSetUp]
     public void LoadModel()
     {
-        var path = Environment.GetEnvironmentVariable("LLAMASHARP_TEST_MODEL");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            Assert.Ignore(
-                "Native model inference requires LLAMASHARP_TEST_MODEL to name a local GGUF "
-                + "model. Release validation must run this category with a real model.");
-        }
-
-        if (!File.Exists(path))
-        {
-            Assert.Fail(
-                $"LLAMASHARP_TEST_MODEL points to '{path}', but that GGUF file does not exist. "
-                + "Correct the path before native release validation.");
-        }
+        var path = NativeModelFiles.Require(modelFile);
 
         _modelParameters = new ModelParams(path)
         {
@@ -56,6 +48,10 @@ public sealed class NativeModelInferenceTests
 
     [OneTimeTearDown]
     public void DisposeModel() => _weights?.Dispose();
+
+    // A test's own name does not carry the fixture's model; its output does.
+    [SetUp]
+    public void NameTheModel() => TestContext.Out.WriteLine($"Model: {modelFile}");
 
     [TestCaseSource(nameof(EveryPolicyAndRefusalSetting))]
     [CancelAfter(600_000)]
@@ -112,15 +108,6 @@ public sealed class NativeModelInferenceTests
                     "The native policy matrix has no assertion for this ToolChoiceKind. Add the "
                     + "new policy's legal outcome before running release validation.");
         }
-    }
-
-    [Test]
-    public void NativeInferenceMatrix_CoversEveryPolicyAndRefusalCombinationExactlyOnce()
-    {
-        var cases = EveryPolicyAndRefusalSetting.ToArray();
-
-        cases.Should().HaveCount(8);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
     }
 
     private async Task<string> InferAsync(
@@ -202,4 +189,28 @@ public sealed class NativeModelInferenceTests
     private const string FixedValueSchema =
         "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\","
         + "\"const\":\"ok\"}},\"required\":[\"value\"],\"additionalProperties\":false}";
+}
+
+// Apart from the model fixture, so that checking the matrix loads no model.
+[TestFixture]
+[Category("NativeModel")]
+public sealed class NativeModelInferenceMatrixTests
+{
+    [Test]
+    public void NativeInferenceMatrix_CoversEveryPolicyAndRefusalCombinationExactlyOnce()
+    {
+        var cases = NativeModelInferenceTests.EveryPolicyAndRefusalSetting.ToArray();
+
+        cases.Should().HaveCount(8);
+        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+    }
+
+    [Test]
+    public void NativeInferenceMatrix_CoversEveryModelExactlyOnce()
+    {
+        var models = NativeModelInferenceTests.EveryModel.ToArray();
+
+        models.Should().HaveCount(4);
+        models.Select(model => model.Arguments[0]).Should().OnlyHaveUniqueItems();
+    }
 }
