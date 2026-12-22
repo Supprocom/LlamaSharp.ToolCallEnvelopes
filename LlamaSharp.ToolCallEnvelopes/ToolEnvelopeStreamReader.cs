@@ -154,14 +154,14 @@ public sealed class ToolEnvelopeStreamReader
                 _stringEscaped = false;
                 switch (character)
                 {
-                    case '"': decoded.Append('"'); break;
-                    case '\\': decoded.Append('\\'); break;
-                    case '/': decoded.Append('/'); break;
-                    case 'b': decoded.Append('\b'); break;
-                    case 'f': decoded.Append('\f'); break;
-                    case 'n': decoded.Append('\n'); break;
-                    case 'r': decoded.Append('\r'); break;
-                    case 't': decoded.Append('\t'); break;
+                    case '"': AppendUnicode(decoded, '"'); break;
+                    case '\\': AppendUnicode(decoded, '\\'); break;
+                    case '/': AppendUnicode(decoded, '/'); break;
+                    case 'b': AppendUnicode(decoded, '\b'); break;
+                    case 'f': AppendUnicode(decoded, '\f'); break;
+                    case 'n': AppendUnicode(decoded, '\n'); break;
+                    case 'r': AppendUnicode(decoded, '\r'); break;
+                    case 't': AppendUnicode(decoded, '\t'); break;
                     case 'u':
                         _unicodeDigits = 4;
                         _unicodeValue = 0;
