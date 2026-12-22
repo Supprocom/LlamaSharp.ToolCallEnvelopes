@@ -14,7 +14,7 @@
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
     <PackageReleaseNotes>Security update. Please update if you use 0.1.x.
 - Every tool call is checked before any call of the reply runs: a known tool, allowed in this turn, only one call where only one is allowed, and in strict mode arguments that match the schema. Before, the runner relied on the grammar alone.
-- Strict mode refuses a tool definition when it can't enforce one of its rules, and names the rule. Before, some rules were dropped without a word, for example a minimum of 0.5, maxLength beside format, or rules beside anyOf. If a definition is refused after the update, change the rule or switch strict mode off for it and check the arguments yourself.
+- Strict mode refuses a tool definition when it can't enforce one of its rules, and names the rule. Before, some rules were dropped without a word, for example a minimum of 0.5, maxLength beside format, or rules beside anyOf. If a definition is refused after the update, change the rule, or set StrictTools to false for the whole run and check the arguments yourself.
 - A reply that repeats an argument or a call id is refused.
 - Broken characters in a reply, very deep schemas and very deep patterns give an error instead of an exception that ends the app.
 - A repetition too large for llama.cpp, for example a maxItems of 5,000, never reaches it. In strict mode the tool definition is refused. Before, it could end the app.
