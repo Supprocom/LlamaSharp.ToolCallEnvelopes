@@ -11,52 +11,6 @@ internal static class CanonicalJson
     // Schema annotations may nest deeper than the writer's default cap of 1000.
     private static readonly JsonWriterOptions WriterOptions = new() { MaxDepth = int.MaxValue };
 
-    internal static string SerializeAssistantMessage(string text) =>
-        Write(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("text", JsonStringUnicode.ShowUnpairedSurrogates(text));
-            writer.WriteEndObject();
-        });
-
-    internal static string SerializeRefusal(string reason) =>
-        Write(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("refusal", JsonStringUnicode.ShowUnpairedSurrogates(reason));
-            writer.WriteEndObject();
-        });
-
-    internal static string SerializeToolRequest(IReadOnlyList<ToolCall> calls) =>
-        Write(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteStartArray("tool_calls");
-            foreach (var call in calls)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("name", call.Name);
-                writer.WritePropertyName("arguments");
-                call.Arguments.WriteTo(writer);
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        });
-
-    internal static string SerializeToolResult(ToolCall call, string content) =>
-        Write(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteStartObject("tool_result");
-            writer.WriteNumber("call_index", call.Index);
-            writer.WriteString("name", call.Name);
-            writer.WriteString("content", JsonStringUnicode.ShowUnpairedSurrogates(content));
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        });
-
     internal static string SerializeValue(JsonElement value) => Write(value.WriteTo);
 
     // The encoder alone needs no reflection, so this also works in trimmed and native apps.

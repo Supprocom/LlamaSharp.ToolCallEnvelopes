@@ -3,9 +3,8 @@ using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
-// Breaks every place where a special token of the model starts by writing that character as a
-// \uXXXX escape. One search looks for all tokens at once. Both methods return the given
-// instance when no token occurs.
+// Breaks every place where a special token of the model starts inside the data of a prompt text,
+// by writing that character as a \uXXXX escape. One search looks for all tokens at once.
 internal sealed class SpecialTokenEscaper
 {
     private readonly SearchValues<string>? _tokens;
@@ -19,15 +18,9 @@ internal sealed class SpecialTokenEscaper
     // For messages made outside a plan, which has the tokens.
     internal static SpecialTokenEscaper None { get; } = new([]);
 
-    internal string InText(string text) => Escape(text, insideStringsOnly: false);
-
-    // For JSON text, or lines of plain text whose quotes all belong to serialized strings. Only
-    // characters inside a string are written as escapes and no escape is cut, so every value
-    // stays equal.
-    internal string InJson(string text) => Escape(text, insideStringsOnly: true);
-
-    // A token is searched for in the whole text and counts where it starts inside data. The
-    // same instance when none does.
+    // A token is searched for in the whole text and counts where it starts inside data. In a
+    // JSON part only characters inside a string are written as escapes and no escape is cut, so
+    // every value stays equal. The same instance when no token counts.
     internal string Escape(string text, ReadOnlySpan<DataRegion> regions)
     {
         var found = Find(text, 0);
@@ -82,57 +75,6 @@ internal sealed class SpecialTokenEscaper
 
                 if (position != found || !inString || text[found] is '"' or '\\')
                     continue;
-            }
-
-            var width = char.IsSurrogatePair(text, found) ? 2 : 1;
-            output.Append(text, copied, found - copied);
-            for (var index = found; index < found + width; index++)
-                output.Append($"\\u{(int)text[index]:X4}");
-            copied = found + width;
-            position = copied;
-        }
-
-        return copied == 0
-            ? text
-            : output.Append(text, copied, text.Length - copied).ToString();
-    }
-
-    private string Escape(string text, bool insideStringsOnly)
-    {
-        var found = Find(text, 0);
-        if (found < 0)
-            return text;
-
-        var output = new StringBuilder(text.Length);
-        var copied = 0;
-        var position = 0;
-        var inString = false;
-        for (; found >= 0; found = Find(text, found + 1))
-        {
-            if (insideStringsOnly)
-            {
-                // Walks to the found place one character or one whole escape at a time.
-                while (position < found)
-                {
-                    if (inString && text[position] == '\\')
-                    {
-                        position += text[position + 1] == 'u'
-                            ? JsonStringUnicode.UnicodeEscapeLength
-                            : 2;
-                        continue;
-                    }
-
-                    if (text[position] == '"')
-                        inString = !inString;
-                    position++;
-                }
-
-                if (position != found || !inString || text[found] is '"' or '\\')
-                    continue;
-            }
-            else if (found < copied)
-            {
-                continue;
             }
 
             var width = char.IsSurrogatePair(text, found) ? 2 : 1;
