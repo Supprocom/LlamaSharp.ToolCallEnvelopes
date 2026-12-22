@@ -697,6 +697,17 @@ public static class LlamaSharpJsonSchemaConverter
                 && JsonElement.DeepEquals(own, type));
         }
 
+        // A part of an object or array is a new value. A $ref found there
+        // does not lead straight back to the one being read.
+        private string VisitInside(JsonElement schema, string pointer, string hint)
+        {
+            var outer = _reference;
+            _reference = null;
+            var rule = Visit(schema, pointer, hint);
+            _reference = outer;
+            return rule;
+        }
+
         // ───────────────────────────────────────────────────────────────
         // Type-specific emitters.
         // ───────────────────────────────────────────────────────────────
