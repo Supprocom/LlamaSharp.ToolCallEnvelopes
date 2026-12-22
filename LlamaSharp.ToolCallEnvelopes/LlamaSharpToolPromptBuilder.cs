@@ -203,7 +203,7 @@ public static class LlamaSharpToolPromptBuilder
                 }
 
                 sb.Append("### ");
-                sb.AppendLine(tool.Name);
+                sb.AppendLine(escaper.InText(tool.Name));
                 sb.AppendLine(escaper.InText(tool.Description ?? string.Empty));
 
                 AppendToolParameters(sb, tool, escaper);

@@ -48,8 +48,9 @@ public sealed record LlamaSharpToolRunOptions
     public int MaxOutputCharacters { get; init; } = 1_048_576;
 
     /// <summary>
-    /// Passed to <see cref="ToolPromptOptions.SpecialTokens"/>, and applied to
-    /// the error text of a repair request.
+    /// Passed to <see cref="ToolPromptOptions.SpecialTokens"/>, which says what
+    /// it covers. Also applied to the error code, path and message that a repair
+    /// request quotes. The grammar and the check of a call use the real names.
     /// </summary>
     public IReadOnlyList<string> SpecialTokens { get; init; } = [];
 }

@@ -27,13 +27,14 @@ public sealed class SpecialTokenTests
     public void ToolText_IsEscaped_AndOtherBracketsStay()
     {
         var tool = new ToolDefinition(
-            "t",
+            Token,
             "Says [INST] and [INFO]",
             Json("""{"type":"object","properties":{"[INST]":{"type":"[INST]","description":"[INST] [INFO]"}}}"""));
 
         var system = Build([Token], tool).Messages[0].Content;
 
         system.Should().NotContain(Token);
+        system.Should().Contain("### " + Escaped);
         system.Should().Contain("Says " + Escaped + " and [INFO]");
         system.Should().Contain($"`{Escaped}` ({Escaped}, optional): {Escaped} [INFO]");
     }

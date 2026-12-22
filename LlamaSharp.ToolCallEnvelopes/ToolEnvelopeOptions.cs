@@ -81,9 +81,11 @@ public sealed record ToolPromptOptions
 
     /// <summary>
     /// Strings that the loaded model's vocabulary reads as special tokens, such
-    /// as <c>[INST]</c>. Where they occur in tool descriptions, tool results and
-    /// earlier assistant turns, they are written with a \uXXXX escape. The
-    /// system prompt and user messages are not changed.
+    /// as <c>[INST]</c>. They are written with a \uXXXX escape where they occur
+    /// in a tool's name or description, in a parameter's name, type or
+    /// description, in tool results and in earlier assistant turns. The
+    /// application's system prompt and the system and user messages of the
+    /// conversation are not changed.
     /// </summary>
     public IReadOnlyList<string> SpecialTokens { get; init; } = [];
 }
