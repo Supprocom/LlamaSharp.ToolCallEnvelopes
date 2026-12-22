@@ -470,11 +470,22 @@ internal sealed class ManagedToolRun
     private static ReadOnlyCollection<T> Snapshot<T>(IEnumerable<T> values) =>
         Array.AsReadOnly(values.ToArray());
 
-    private string ExceptionDetail(Exception exception) =>
-        _plan.CreateDiagnosticPreview(
-            string.IsNullOrWhiteSpace(exception.Message)
-                ? "The exception supplied no message."
-                : exception.Message);
+    private string ExceptionDetail(Exception exception)
+    {
+        string message;
+        try
+        {
+            message = exception.Message;
+        }
+        catch (Exception unreadable)
+        {
+            message = $"{exception.GetType().Name} has no readable message: "
+                      + $"reading it threw {unreadable.GetType().Name}.";
+        }
+
+        return _plan.CreateDiagnosticPreview(
+            string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
+    }
 
     private abstract record AttemptResult
     {
