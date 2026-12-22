@@ -639,9 +639,18 @@ internal sealed class SchemaCompiler
         return scientific.Length < fixedOrGeneral.Length ? scientific : fixedOrGeneral;
     }
 
-    // A reference is a URI fragment, so each segment is read percent-decoded first and then as
-    // written. Both readings are searched, which keeps every literally spelled name reachable.
+    // A reference is a URI fragment, so it is percent-decoded as a whole before it is split
+    // (RFC 6901, section 6). The text as written is tried second, so that a name that holds
+    // such an escape literally stays reachable.
     private bool TryResolveReference(
+        string reference,
+        out JsonElement target,
+        out string pointer) =>
+        (PercentDecode(reference) is { } decoded
+         && TryResolvePointer(decoded, out target, out pointer))
+        || TryResolvePointer(reference, out target, out pointer);
+
+    private bool TryResolvePointer(
         string reference,
         out JsonElement target,
         out string pointer)
@@ -654,66 +663,41 @@ internal sealed class SchemaCompiler
         if (!reference.StartsWith("#/", StringComparison.Ordinal))
             return false;
 
-        var segments = reference[2..].Split('/');
-        // An explicit stack, because a reference can be far longer than the call stack allows.
-        var pending = new Stack<(JsonElement Node, string Pointer, int Depth)>();
-        pending.Push((Tool.Parameters, string.Empty, 0));
-        while (pending.TryPop(out var current))
+        foreach (var encodedSegment in reference[2..].Split('/'))
         {
-            if (current.Depth == segments.Length)
+            if (!JsonPointers.TryUnescape(encodedSegment, out var segment))
+                return false;
+            if (target.ValueKind == JsonValueKind.Object)
             {
-                target = current.Node;
-                pointer = current.Pointer;
-                return true;
+                if (!target.TryGetProperty(segment, out target))
+                    return false;
+            }
+            else if (target.ValueKind == JsonValueKind.Array
+                      && int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                      && (segment == "0" || segment[0] != '0')
+                      && index >= 0
+                     && index < target.GetArrayLength())
+            {
+                target = target[index];
+            }
+            else
+            {
+                return false;
             }
 
-            // The reading pushed last is tried first.
-            var written = segments[current.Depth];
-            Follow(written);
-            if (PercentDecode(written) is { } decoded)
-                Follow(decoded);
-
-            void Follow(string encodedSegment)
-            {
-                if (JsonPointers.TryUnescape(encodedSegment, out var segment)
-                    && TryGetMember(current.Node, segment, out var member))
-                {
-                    pending.Push((
-                        member,
-                        JsonPointers.Property(current.Pointer, segment),
-                        current.Depth + 1));
-                }
-            }
+            pointer = JsonPointers.Property(pointer, segment);
         }
 
-        return false;
-    }
-
-    private static bool TryGetMember(JsonElement node, string segment, out JsonElement member)
-    {
-        member = default;
-        if (node.ValueKind == JsonValueKind.Object)
-            return node.TryGetProperty(segment, out member);
-
-        if (node.ValueKind != JsonValueKind.Array
-            || !int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
-            || (segment != "0" && segment[0] == '0')
-            || index >= node.GetArrayLength())
-        {
-            return false;
-        }
-
-        member = node[index];
         return true;
     }
 
     // Null when nothing is escaped, an escape is malformed, or the bytes are not UTF-8.
-    private static string? PercentDecode(string segment)
+    private static string? PercentDecode(string text)
     {
-        if (!segment.Contains('%', StringComparison.Ordinal))
+        if (!text.Contains('%', StringComparison.Ordinal))
             return null;
 
-        var bytes = Encoding.UTF8.GetBytes(segment);
+        var bytes = Encoding.UTF8.GetBytes(text);
         var length = 0;
         for (var index = 0; index < bytes.Length; index++)
         {

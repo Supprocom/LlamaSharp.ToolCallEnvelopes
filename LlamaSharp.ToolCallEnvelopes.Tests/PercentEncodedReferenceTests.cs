@@ -8,12 +8,11 @@ public sealed class PercentEncodedReferenceTests
     [TestCase("a b", "#/$defs/a%20b")]
     [TestCase("č", "#/$defs/%C4%8D")]
     [TestCase("č", "#/$defs/%c4%8d")]
-    [TestCase("a/b", "#/$defs/a%2Fb")]
     [TestCase("a/b", "#/$defs/a%7E1b")]
     [TestCase("a~b", "#/$defs/a%7E0b")]
     [TestCase("%", "#/$defs/%25")]
     [TestCase("a b", "#/%24defs/a%20b")]
-    public void Compile_PercentDecodesEachReferenceSegment(string name, string reference)
+    public void Compile_PercentDecodesAReference(string name, string reference)
     {
         var turn = Turn(reference, (name, "null"));
 
@@ -35,6 +34,28 @@ public sealed class PercentEncodedReferenceTests
         var turn = Turn(reference, (name, "null"));
 
         Accepts(turn, "null").Should().BeTrue();
+    }
+
+    [Test]
+    public void Compile_SplitsTheDecodedReferenceSoAnEncodedSlashSeparatesSegments()
+    {
+        const string schema =
+            """
+            {
+              "type": "object",
+              "$defs": {
+                "a": {
+                  "type": "object",
+                  "properties": { "b": { "type": "boolean" } },
+                  "additionalProperties": false
+                }
+              },
+              "properties": { "v": { "$ref": "#/$defs/a%2Fproperties%2Fb" } },
+              "additionalProperties": false
+            }
+            """;
+
+        Accepts(Turn(schema), "true").Should().BeTrue();
     }
 
     // Reading the reference as written would check calls against the wrong definition.
@@ -84,6 +105,33 @@ public sealed class PercentEncodedReferenceTests
             .Which.Diagnostics.Should().ContainSingle().Which;
         diagnostic.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.UnknownReference);
         diagnostic.JsonPointer.Should().Be("/properties/v/$ref");
+    }
+
+    // The reference is read one way or the other, never one segment each way.
+    [Test]
+    public void Compile_RefusesAReferenceThatOnlyAMixedReadingWouldResolve()
+    {
+        const string schema =
+            """
+            {
+              "type": "object",
+              "$defs": {
+                "a%20b": {
+                  "type": "object",
+                  "properties": { "c d": { "type": "null" } },
+                  "additionalProperties": false
+                }
+              },
+              "properties": { "v": { "$ref": "#/$defs/a%20b/properties/c%20d" } },
+              "additionalProperties": false
+            }
+            """;
+
+        Action compile = () => Turn(schema);
+
+        compile.Should().Throw<ToolEnvelopePlanException>()
+            .Which.Diagnostics.Should().ContainSingle()
+            .Which.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.UnknownReference);
     }
 
     // The encoded spelling is the same definition, so it is the same cycle.
