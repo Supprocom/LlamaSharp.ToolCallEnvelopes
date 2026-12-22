@@ -447,6 +447,13 @@ public static class LlamaSharpJsonSchemaConverter
         private readonly Dictionary<string, string> _refToRuleName = new(StringComparer.Ordinal);
         private readonly List<string> _unsupported = new();
         private readonly HashSet<string> _unsupportedSet = new(StringComparer.Ordinal);
+
+        // Each location repeats the names above it, so the list is limited by
+        // its characters: about the schema's own length, and never less than
+        // a floor that keeps small schemas listed in full.
+        private readonly int _listLimit;
+        private long _listedCharacters;
+        private bool _listCut;
         private bool _ruleCountExceeded;
 
         public bool StackExceeded { get; private set; }
@@ -460,6 +467,7 @@ public static class LlamaSharpJsonSchemaConverter
         public SchemaWalker(JsonElement root, string prefix = "")
         {
             _root = root;
+            _listLimit = Math.Max(root.GetRawText().Length, LlamaSharpRegexToGrammar.MaxQuantifierBound);
             _prefix = prefix ?? string.Empty;
             _definitions = new SchemaDefinitions(root);
 
@@ -1270,8 +1278,18 @@ public static class LlamaSharpJsonSchemaConverter
 
         private void TrackUnsupported(string pointer)
         {
-            if (_unsupportedSet.Add(pointer))
-                _unsupported.Add(pointer);
+            if (_listCut || !_unsupportedSet.Add(pointer))
+                return;
+
+            if (_listedCharacters > _listLimit)
+            {
+                _listCut = true;
+                _unsupported.Add("/ (more locations were found and are not listed)");
+                return;
+            }
+
+            _unsupported.Add(pointer);
+            _listedCharacters += pointer.Length;
         }
 
         // A $ref that comes back to itself on the same value means nothing and
