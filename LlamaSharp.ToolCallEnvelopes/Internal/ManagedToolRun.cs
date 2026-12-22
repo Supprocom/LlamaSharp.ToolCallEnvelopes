@@ -154,7 +154,8 @@ internal sealed class ManagedToolRun
         using var inferenceCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             _cancellationToken);
         IAsyncEnumerator<string>? enumerator = null;
-        Exception? inferenceException = null;
+        Exception? readingException = null;
+        Exception? closingException = null;
         ToolRunResult.Failed? observerFailure = null;
         ToolEnvelopeError? earlyError = null;
 
@@ -208,15 +209,9 @@ internal sealed class ManagedToolRun
                     break;
             }
         }
-        catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (OperationCanceledException) when (inferenceCancellation.IsCancellationRequested)
-        {
-        }
         catch (Exception exception)
         {
-            inferenceException = exception;
+            readingException = exception;
         }
 
         if (enumerator is not null)
@@ -225,17 +220,9 @@ internal sealed class ManagedToolRun
             {
                 await enumerator.DisposeAsync().ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (
-                inferenceCancellation.IsCancellationRequested
-                && !_cancellationToken.IsCancellationRequested)
-            {
-            }
-            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
-            {
-            }
             catch (Exception exception)
             {
-                inferenceException ??= exception;
+                closingException = exception;
             }
         }
 
@@ -243,14 +230,29 @@ internal sealed class ManagedToolRun
 
         if (observerFailure is not null)
             return new AttemptResult.Failed(observerFailure);
+
+        // An early error means we cancelled the inference ourselves, so a stream that ends its
+        // closing with a cancellation is only answering that.
+        if (earlyError is not null && closingException is OperationCanceledException)
+            closingException = null;
+
+        var inferenceException = readingException ?? closingException;
         if (inferenceException is not null)
         {
+            var message = ToolRunFailureMessages.Inference(
+                position,
+                inferenceException,
+                ExceptionDetail(inferenceException));
+            if (readingException is not null && closingException is not null)
+            {
+                message += ToolRunFailureMessages.ClosingAlsoFailed(
+                    closingException,
+                    ExceptionDetail(closingException));
+            }
+
             return new AttemptResult.Failed(Fail(
                 ToolRunFailureCode.InferenceFailed,
-                ToolRunFailureMessages.Inference(
-                    position,
-                    inferenceException,
-                    ExceptionDetail(inferenceException)),
+                message,
                 position,
                 exception: inferenceException));
         }
