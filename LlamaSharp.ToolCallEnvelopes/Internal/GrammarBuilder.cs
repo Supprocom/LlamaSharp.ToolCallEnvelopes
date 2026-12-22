@@ -183,7 +183,7 @@ internal static class GrammarBuilder
                 AddRule(
                     callRule,
                     $"{Terminal("{")} gap {Terminal("\"name\"")} gap {Terminal(":")} gap "
-                    + $"{Terminal(JsonSerializer.Serialize(tool.Definition.Name))} gap "
+                    + $"{Terminal(CanonicalJson.SerializeString(tool.Definition.Name))} gap "
                     + $"{Terminal(",")} gap {Terminal("\"arguments\"")} gap {Terminal(":")} gap "
                     + $"{argumentsRule} gap {Terminal("}")}");
             }
@@ -344,7 +344,7 @@ internal static class GrammarBuilder
         }
 
         private string Property(int toolIndex, SchemaProperty property) =>
-            $"{Terminal(JsonSerializer.Serialize(property.Name))} gap {Terminal(":")} gap "
+            $"{Terminal(CanonicalJson.SerializeString(property.Name))} gap {Terminal(":")} gap "
             + EnsureSchemaRule(toolIndex, property.Schema);
 
         private string UseInteger()

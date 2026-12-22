@@ -46,7 +46,7 @@ internal static class SemanticPromptBuilder
                 ? choice.ToolName!
                 : tools[0].Definition.Name;
             output.Append("Tool request: {\"tool_calls\":[{\"name\":")
-                .Append(JsonSerializer.Serialize(name))
+                .Append(CanonicalJson.SerializeString(name))
                 .AppendLine(",\"arguments\":{...}}]}");
             output.AppendLine("Use one listed tool name and only that tool's listed arguments.");
             if (options.MaxCallsPerTurn > 1)
