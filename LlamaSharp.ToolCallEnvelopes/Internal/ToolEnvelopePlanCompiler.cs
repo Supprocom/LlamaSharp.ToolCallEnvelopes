@@ -38,13 +38,14 @@ internal static class ToolEnvelopePlanCompiler
 
         var readOnlyTools = Array.AsReadOnly(toolArray);
         var readOnlyCompiled = Array.AsReadOnly(compiledTools.ToArray());
-        var catalog = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled);
-        if (catalog.Length > options.Limits.MaxCatalogPromptCharacters)
+        var limit = options.Limits.MaxCatalogPromptCharacters;
+        var catalog = SemanticPromptBuilder.BuildCatalog(readOnlyCompiled, limit);
+        if (catalog is null || catalog.Length > limit)
         {
+            var used = catalog is null ? $"more than {limit}" : $"{catalog.Length}";
             diagnostics.Add(new ToolEnvelopePlanDiagnostic(
                 ToolEnvelopePlanDiagnosticCode.CatalogPromptTooLarge,
-                $"The semantic catalog uses {catalog.Length} characters; the plan limit is "
-                + $"{options.Limits.MaxCatalogPromptCharacters}.",
+                $"The semantic catalog uses {used} characters; the plan limit is {limit}.",
                 string.Empty));
             ThrowIfInvalid(diagnostics);
         }
@@ -167,7 +168,10 @@ internal static class ToolEnvelopePlanCompiler
             variants.Add(choice, new CompiledTurnVariant(
                 choice,
                 readOnlySelected,
-                SemanticPromptBuilder.BuildCatalog(readOnlySelected),
+                // A selection is never longer than the whole catalog, which fits the limit.
+                SemanticPromptBuilder.BuildCatalog(
+                    readOnlySelected,
+                    options.Limits.MaxCatalogPromptCharacters)!,
                 SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options),
                 grammar,
                 cacheKey));

@@ -5,7 +5,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class SemanticPromptBuilder
 {
-    internal static string BuildCatalog(IReadOnlyList<CompiledTool> tools)
+    // Null when the text passed the limit before it was complete. Shared definitions multiply,
+    // so a small schema can describe far more text than would fit in memory.
+    internal static string? BuildCatalog(IReadOnlyList<CompiledTool> tools, int limit)
     {
         if (tools.Count == 0)
             return string.Empty;
@@ -18,7 +20,9 @@ internal static class SemanticPromptBuilder
                 .Append(": ")
                 .Append(CanonicalJson.SerializeString(tool.Definition.Description))
                 .Append('\n');
-            AppendProperties(output, tool.Arguments, path: "$", ancestorsRequired: true);
+            AppendProperties(output, tool.Arguments, path: "$", ancestorsRequired: true, limit);
+            if (output.Length > limit)
+                return null;
         }
 
         return output.Append("END_TOOLS_DATA").ToString();
@@ -81,18 +85,21 @@ internal static class SemanticPromptBuilder
         StringBuilder output,
         SchemaNode node,
         string path,
-        bool ancestorsRequired) =>
-        StackGuard.RunOnFreshStack(() => AppendProperties(output, node, path, ancestorsRequired));
+        bool ancestorsRequired,
+        int limit) =>
+        StackGuard.RunOnFreshStack(
+            () => AppendProperties(output, node, path, ancestorsRequired, limit));
 
     private static void AppendProperties(
         StringBuilder output,
         SchemaNode node,
         string path,
-        bool ancestorsRequired)
+        bool ancestorsRequired,
+        int limit)
     {
         if (!StackGuard.HasRoom)
         {
-            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired);
+            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired, limit);
             return;
         }
 
@@ -101,6 +108,9 @@ internal static class SemanticPromptBuilder
 
         foreach (var property in node.Properties)
         {
+            if (output.Length > limit)
+                return;
+
             var propertyPath = $"{path}[{CanonicalJson.SerializeString(property.Name)}]";
             var requirement = property.IsRequired
                 ? ancestorsRequired ? "required" : "required when its parent is present"
@@ -114,7 +124,8 @@ internal static class SemanticPromptBuilder
                     output,
                     property.Schema,
                     $"{propertyPath}[]",
-                    descendantsRequired);
+                    descendantsRequired,
+                    limit);
             }
             else
             {
@@ -122,7 +133,8 @@ internal static class SemanticPromptBuilder
                     output,
                     property.Schema,
                     propertyPath,
-                    descendantsRequired);
+                    descendantsRequired,
+                    limit);
             }
         }
     }
@@ -131,17 +143,21 @@ internal static class SemanticPromptBuilder
         StringBuilder output,
         SchemaNode array,
         string itemPath,
-        bool ancestorsRequired)
+        bool ancestorsRequired,
+        int limit)
     {
         var item = array.Items!;
         AppendNode(output, "item", itemPath, item, requirement: null);
+        if (output.Length > limit)
+            return;
+
         if (item.Kind == SchemaKind.Array)
         {
-            AppendArrayItems(output, item, $"{itemPath}[]", ancestorsRequired);
+            AppendArrayItems(output, item, $"{itemPath}[]", ancestorsRequired, limit);
         }
         else
         {
-            AppendProperties(output, item, itemPath, ancestorsRequired);
+            AppendProperties(output, item, itemPath, ancestorsRequired, limit);
         }
     }
 
