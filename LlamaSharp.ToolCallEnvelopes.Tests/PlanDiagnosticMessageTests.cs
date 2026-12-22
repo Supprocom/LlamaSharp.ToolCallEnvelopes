@@ -27,6 +27,26 @@ public sealed class PlanDiagnosticMessageTests
             exception.Message.Should().Contain($"schema field '{diagnostic.JsonPointer}'");
     }
 
+    [Test]
+    public void TheMessage_ListsEveryProblem()
+    {
+        var tools = Enumerable.Range(1, 10)
+            .Select(index => ToolDefinition.Parse(
+                $"tool_{index}",
+                "Too long for the limit.",
+                Closed(string.Empty)))
+            .ToArray();
+        Action compile = () => TestCatalog.Plan(
+            tools: tools,
+            limits: ToolEnvelopeLimits.Constrained with { MaxToolDescriptionCharacters = 4 });
+
+        var exception = compile.Should().Throw<ToolEnvelopePlanException>().Which;
+
+        exception.Diagnostics.Should().HaveCount(10);
+        for (var index = 1; index <= 10; index++)
+            exception.Message.Should().Contain($"Problem {index} for tool 'tool_{index}'");
+    }
+
     private static Action SetupFor(ToolEnvelopePlanDiagnosticCode code) => code switch
     {
         ToolEnvelopePlanDiagnosticCode.InvalidLimit => () => TestCatalog.Plan(maxCalls: 0),
