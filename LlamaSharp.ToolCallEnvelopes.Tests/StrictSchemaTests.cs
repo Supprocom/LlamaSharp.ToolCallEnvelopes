@@ -88,6 +88,35 @@ public sealed partial class StrictSchemaTests
         Grammar(schema).Should().Contain(rule);
     }
 
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}}},{"properties":{"a":{"type":"integer"}}}]}""")]
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}},"minProperties":1}]}""")]
+    [TestCase("""{"allOf":[{"const":{}}]}""")]
+    [TestCase("""{"allOf":[{"type":["string","null"]}]}""")]
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}},"additionalProperties":{"type":"string"}}]}""")]
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}},"additionalProperties":false},{"properties":{"b":{"type":"string"}}}]}""")]
+    [TestCase("""{"allOf":[{"additionalProperties":false},{"properties":{"b":{"type":"string"}}}]}""")]
+    public void AllOfThatWouldLoseARule_IsRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}}},{"required":["a"],"properties":{"a":{"type":"string"}}}]}""")]
+    [TestCase("""{"allOf":[{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":false},{"required":["a"]}]}""")]
+    [TestCase("""{"allOf":[{"properties":{"a":{"type":"string"}},"additionalProperties":true,"title":"x","maxLength":1}]}""")]
+    public void AllOfThatMergesWhole_IsKept(string schema)
+    {
+        Unsupported(schema).Should().BeEmpty();
+    }
+
+    [Test]
+    public void AllOfOfClosedEmptyObjects_WritesOnlyTheEmptyObject()
+    {
+        const string schema = """{"allOf":[{"type":"object","additionalProperties":false}]}""";
+
+        Unsupported(schema).Should().BeEmpty();
+        Grammar(schema).Should().Contain("::= \"{\" ws \"}\"");
+    }
+
     [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
     [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
     [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]

@@ -152,6 +152,137 @@ public static class LlamaSharpJsonSchemaConverter
         _ => false,
     };
 
+    // A value of the wrong kind would be passed over, so it is not enforced.
+    private static void TrackObjectValues(JsonElement schema, string pointer, Action<string> track)
+    {
+        if (schema.TryGetProperty("properties", out var properties)
+            && properties.ValueKind != JsonValueKind.Object)
+        {
+            track($"{pointer}/properties (invalid kind)");
+        }
+
+        if (schema.TryGetProperty("required", out var required)
+            && (required.ValueKind != JsonValueKind.Array
+                || required.EnumerateArray().Any(entry => entry.ValueKind != JsonValueKind.String)))
+        {
+            track($"{pointer}/required (invalid kind)");
+        }
+
+        if (schema.TryGetProperty("additionalProperties", out var additional)
+            && additional.ValueKind is not (JsonValueKind.Object or JsonValueKind.True or JsonValueKind.False))
+        {
+            track($"{pointer}/additionalProperties (invalid kind)");
+        }
+    }
+
+    // allOf shallow merge — only for the common "object with combined
+    // properties/required" pattern. Null when it cannot be merged; whatever a
+    // merge would lose is given to track.
+    private static JsonElement? TryMergeAllOf(JsonElement allOfEl, string pointer, Action<string> track)
+    {
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        var closed = new List<(string Pointer, HashSet<string> Names)>();
+        var index = 0;
+
+        foreach (var branch in allOfEl.EnumerateArray())
+        {
+            var branchPointer = $"{pointer}/allOf/{index++}";
+            if (branch.ValueKind != JsonValueKind.Object) return null;
+            if (branch.TryGetProperty("$ref", out _)) return null;
+            if (branch.TryGetProperty("anyOf", out _) ||
+                branch.TryGetProperty("oneOf", out _) ||
+                branch.TryGetProperty("allOf", out _) ||
+                branch.TryGetProperty("not", out _)) return null;
+
+            var types = DeclaredTypes(branch);
+            if (types.Count > 0 && !types.Contains("object"))
+                return null;
+            if (types.Count == 0 && branch.TryGetProperty("type", out _))
+                track($"{branchPointer}/type (invalid kind)");
+
+            // Keywords for other types have no effect on an object.
+            foreach (var keyword in AnyTypeKeywords.Concat(ObjectKeywords))
+            {
+                if (keyword is not ("type" or "properties" or "required" or "additionalProperties")
+                    && branch.TryGetProperty(keyword, out _))
+                {
+                    track($"{branchPointer}/{keyword} (lost in allOf)");
+                }
+            }
+
+            TrackObjectValues(branch, branchPointer, track);
+
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            if (branch.TryGetProperty("properties", out var p) &&
+                p.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var pp in p.EnumerateObject())
+                {
+                    names.Add(pp.Name);
+                    if (properties.TryGetValue(pp.Name, out var earlier)
+                        && !JsonElement.DeepEquals(earlier, pp.Value))
+                    {
+                        track($"{branchPointer}/properties/{pp.Name} (differs between allOf branches)");
+                    }
+
+                    properties[pp.Name] = pp.Value;
+                }
+            }
+
+            if (branch.TryGetProperty("required", out var r) &&
+                r.ValueKind == JsonValueKind.Array)
+                foreach (var rr in r.EnumerateArray())
+                    if (rr.ValueKind == JsonValueKind.String)
+                        required.Add(rr.GetString()!);
+
+            if (branch.TryGetProperty("additionalProperties", out var additional))
+            {
+                if (additional.ValueKind == JsonValueKind.False)
+                    closed.Add((branchPointer, names));
+                else if (additional.ValueKind == JsonValueKind.Object
+                         && AllKeywords.Any(k => additional.TryGetProperty(k, out _)))
+                    track($"{branchPointer}/additionalProperties (lost in allOf)");
+            }
+        }
+
+        if (index == 0) return null;
+
+        foreach (var (branchPointer, names) in closed)
+        {
+            if (properties.Keys.Any(name => !names.Contains(name)))
+                track($"{branchPointer}/additionalProperties (forbids a property of another allOf branch)");
+        }
+
+        // Synthesize a merged object JSON and reparse.
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("type", "object");
+            w.WritePropertyName("properties");
+            w.WriteStartObject();
+            foreach (var (k, v) in properties)
+            {
+                w.WritePropertyName(k);
+                v.WriteTo(w);
+            }
+            w.WriteEndObject();
+            if (required.Count > 0)
+            {
+                w.WritePropertyName("required");
+                w.WriteStartArray();
+                foreach (var name in required) w.WriteStringValue(name);
+                w.WriteEndArray();
+            }
+            if (closed.Count > 0)
+                w.WriteBoolean("additionalProperties", false);
+            w.WriteEndObject();
+        }
+        using var doc = JsonDocument.Parse(ms.ToArray());
+        return doc.RootElement.Clone();
+    }
+
     /// <summary>LRU cache of converted grammars keyed on the SHA-256 of
     /// the schema's minified JSON. Bounded so steady-state memory stays
     /// flat regardless of unique-schema churn.</summary>
@@ -469,7 +600,7 @@ public static class LlamaSharpJsonSchemaConverter
             if (schema.TryGetProperty("allOf", out var allOfEl) &&
                 allOfEl.ValueKind == JsonValueKind.Array)
             {
-                var merged = TryMergeAllOf(allOfEl, pointer);
+                var merged = TryMergeAllOf(allOfEl, pointer, TrackUnsupported);
                 TrackBeside(schema, pointer, "allOf", merged.HasValue
                     && schema.TryGetProperty("type", out var allOfType)
                     && allOfType.ValueKind == JsonValueKind.String
@@ -572,7 +703,7 @@ public static class LlamaSharpJsonSchemaConverter
 
         private string EmitObject(JsonElement schema, string pointer, string hint)
         {
-            TrackObjectValues(schema, pointer);
+            TrackObjectValues(schema, pointer, TrackUnsupported);
 
             var properties = ReadProperties(schema);
             var required = ReadRequired(schema);
@@ -952,73 +1083,6 @@ public static class LlamaSharpJsonSchemaConverter
         }
 
         // ───────────────────────────────────────────────────────────────
-        // allOf shallow merge — only for the common "object with
-        // combined properties/required" pattern.
-        // ───────────────────────────────────────────────────────────────
-        private JsonElement? TryMergeAllOf(JsonElement allOfEl, string pointer)
-        {
-            var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            var required = new HashSet<string>(StringComparer.Ordinal);
-            var sawObject = false;
-
-            foreach (var branch in allOfEl.EnumerateArray())
-            {
-                if (branch.ValueKind != JsonValueKind.Object) return null;
-                if (branch.TryGetProperty("$ref", out _)) return null;
-                if (branch.TryGetProperty("anyOf", out _) ||
-                    branch.TryGetProperty("oneOf", out _) ||
-                    branch.TryGetProperty("allOf", out _) ||
-                    branch.TryGetProperty("not", out _)) return null;
-
-                if (branch.TryGetProperty("type", out var t) &&
-                    t.ValueKind == JsonValueKind.String &&
-                    !string.Equals(t.GetString(), "object", StringComparison.Ordinal))
-                    return null;
-
-                sawObject = true;
-
-                if (branch.TryGetProperty("properties", out var p) &&
-                    p.ValueKind == JsonValueKind.Object)
-                    foreach (var pp in p.EnumerateObject())
-                        properties[pp.Name] = pp.Value;
-
-                if (branch.TryGetProperty("required", out var r) &&
-                    r.ValueKind == JsonValueKind.Array)
-                    foreach (var rr in r.EnumerateArray())
-                        if (rr.ValueKind == JsonValueKind.String)
-                            required.Add(rr.GetString()!);
-            }
-
-            if (!sawObject) return null;
-
-            // Synthesize a merged object JSON and reparse.
-            using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms))
-            {
-                w.WriteStartObject();
-                w.WriteString("type", "object");
-                w.WritePropertyName("properties");
-                w.WriteStartObject();
-                foreach (var (k, v) in properties)
-                {
-                    w.WritePropertyName(k);
-                    v.WriteTo(w);
-                }
-                w.WriteEndObject();
-                if (required.Count > 0)
-                {
-                    w.WritePropertyName("required");
-                    w.WriteStartArray();
-                    foreach (var name in required) w.WriteStringValue(name);
-                    w.WriteEndArray();
-                }
-                w.WriteEndObject();
-            }
-            var doc = JsonDocument.Parse(ms.ToArray());
-            return doc.RootElement.Clone();
-        }
-
-        // ───────────────────────────────────────────────────────────────
         // Rule emission helpers.
         // ───────────────────────────────────────────────────────────────
         private string EmitPrimitiveRef(string primitive)
@@ -1183,29 +1247,6 @@ public static class LlamaSharpJsonSchemaConverter
             {
                 if (count > 0)
                     TrackUnsupported($"{reference}/$ref (loops without an object or array in between)");
-            }
-        }
-
-        // A value of the wrong kind would be passed over, so it is not enforced.
-        private void TrackObjectValues(JsonElement schema, string pointer)
-        {
-            if (schema.TryGetProperty("properties", out var properties)
-                && properties.ValueKind != JsonValueKind.Object)
-            {
-                TrackUnsupported($"{pointer}/properties (invalid kind)");
-            }
-
-            if (schema.TryGetProperty("required", out var required)
-                && (required.ValueKind != JsonValueKind.Array
-                    || required.EnumerateArray().Any(entry => entry.ValueKind != JsonValueKind.String)))
-            {
-                TrackUnsupported($"{pointer}/required (invalid kind)");
-            }
-
-            if (schema.TryGetProperty("additionalProperties", out var additional)
-                && additional.ValueKind is not (JsonValueKind.Object or JsonValueKind.True or JsonValueKind.False))
-            {
-                TrackUnsupported($"{pointer}/additionalProperties (invalid kind)");
             }
         }
 
