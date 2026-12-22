@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
@@ -87,7 +88,11 @@ internal static class SchemaTextValidator
         var segments = new Stack<string>();
         for (; path is not null; path = path.Parent)
             segments.Push(path.Name);
-        return segments.Aggregate(string.Empty, JsonPointers.Property);
+
+        var pointer = new StringBuilder();
+        foreach (var segment in segments)
+            pointer.Append('/').Append(JsonPointers.Escape(segment));
+        return pointer.ToString();
     }
 
     private sealed record PathSegment(PathSegment? Parent, string Name);
