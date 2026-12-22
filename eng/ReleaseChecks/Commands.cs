@@ -5,7 +5,7 @@ internal static class Commands
     private const string Usage =
         "Usage: ReleaseChecks verify-coverage <coverage-directory> | " +
         "verify-package <package-directory> --expected-commit <sha> | " +
-        "test-consumer <package-directory>";
+        "test-consumer <package-directory> | test-native <package-directory>";
 
     public static int Run(string[] args)
     {
@@ -24,6 +24,9 @@ internal static class Commands
                 return 0;
             case "test-consumer" when args.Length == 2:
                 ConsumerCheck.Run(args[1]);
+                return 0;
+            case "test-native" when args.Length == 2:
+                ConsumerCheck.RunNative(args[1]);
                 return 0;
             default:
                 throw new CheckFailedException(Usage);

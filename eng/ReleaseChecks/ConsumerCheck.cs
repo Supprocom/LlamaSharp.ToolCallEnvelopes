@@ -1,21 +1,120 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace ReleaseChecks;
 
-internal static class ConsumerCheck
+internal static partial class ConsumerCheck
 {
     private const string PackageId = "Supprocom.LlamaSharp.ToolCallEnvelopes";
+    private const string AssemblyName = "LlamaSharp.ToolCallEnvelopes";
     private static readonly string ExpectedVersion = RepositoryPaths.ReadPackageVersion();
     private const string WorkingDirectory = "artifacts/package-consumer";
+    private const string NativeWorkingDirectory = "artifacts/package-native";
+
+    // A native publish also needs the compiler packages, which only nuget.org has.
+    private const string CompilerSource = "https://api.nuget.org/v3/index.json";
+
+    [GeneratedRegex(@"(warning|error) (IL|AOT)\d+")]
+    private static partial Regex TrimOrAotFinding();
 
     public static void Run(string packageDirectory)
     {
+        var (project, versionProperty) = Restore(packageDirectory, WorkingDirectory, [], []);
+
+        if (Dotnet(["build", project, versionProperty, "--configuration", "Release", "--no-restore"], null) != 0)
+        {
+            throw new CheckFailedException(
+                "The isolated net10.0 consumer restored the package but could not compile its public API.");
+        }
+
+        var output = new List<string>();
+        var exitCode = Dotnet(["run", "--project", project, versionProperty, "--configuration", "Release", "--no-build"], output);
+        RequireSingleOkLine(exitCode, output, "The isolated net10.0 consumer");
+
+        Console.WriteLine("Package consumer validation passed.");
+    }
+
+    public static void RunNative(string packageDirectory)
+    {
+        var runtime = RuntimeInformation.RuntimeIdentifier;
+        string[] native = ["-r", runtime, "-p:PublishAot=true"];
+        var (project, versionProperty) = Restore(
+            packageDirectory, NativeWorkingDirectory, [CompilerSource], native);
+
+        var published = Path.Combine(Path.GetDirectoryName(project)!, "native");
+        var log = new List<string>();
+        var publishExitCode = Dotnet(
+            ["publish", project, versionProperty, "--configuration", "Release", "--no-restore", .. native, "--output", published],
+            log);
+        Console.WriteLine(string.Join(Environment.NewLine, log));
+
+        // The repository treats warnings as errors, so the same codes can arrive as errors.
+        var findings = log.Where(line => TrimOrAotFinding().IsMatch(line)).Distinct().ToList();
+        var ours = findings.Where(NamesOurAssembly).ToList();
+        if (ours.Count > 0)
+        {
+            throw new CheckFailedException(
+                "The native publish reported trim or AOT findings that name the package's assembly:"
+                + Environment.NewLine + string.Join(Environment.NewLine, ours));
+        }
+
+        if (findings.Count > 0)
+        {
+            throw new CheckFailedException(
+                "The native publish reported trim or AOT findings:"
+                + Environment.NewLine + string.Join(Environment.NewLine, findings));
+        }
+
+        if (publishExitCode != 0)
+        {
+            throw new CheckFailedException(
+                $"The consumer could not be published as a native {runtime} app. A C compiler and "
+                + "linker (clang) and the zlib development files must be installed.");
+        }
+
+        var binary = Path.Combine(
+            published, OperatingSystem.IsWindows() ? "PackageConsumer.exe" : "PackageConsumer");
+        var output = new List<string>();
+        var exitCode = Start(binary, [], output);
+        RequireSingleOkLine(exitCode, output, "The native consumer");
+
+        Console.WriteLine("Native package consumer validation passed.");
+    }
+
+    private static bool NamesOurAssembly(string line)
+    {
+        // Only the message counts: build paths may contain the repository's name.
+        var message = line[TrimOrAotFinding().Match(line).Index..];
+        var project = message.LastIndexOf(" [", StringComparison.Ordinal);
+        return (project < 0 ? message : message[..project])
+            .Contains(AssemblyName, StringComparison.Ordinal);
+    }
+
+    private static void RequireSingleOkLine(int exitCode, List<string> output, string consumer)
+    {
+        if (exitCode != 0
+            || output is not [var line]
+            || !line.StartsWith("PACKAGE_CONSUMER_OK ", StringComparison.Ordinal))
+        {
+            throw new CheckFailedException(
+                $"{consumer} did not finish with exactly one PACKAGE_CONSUMER_OK line. "
+                + $"Exit code {exitCode}, {output.Count} output line(s): {string.Join(" ", output)}");
+        }
+
+        Console.WriteLine(line);
+    }
+
+    private static (string Project, string VersionProperty) Restore(
+        string packageDirectory,
+        string workingDirectory,
+        string[] otherSources,
+        string[] options)
+    {
         var repositoryRoot = RepositoryPaths.Root();
         var template = Path.Combine(repositoryRoot, "eng", "package-consumer");
-        var workingPath = Path.IsPathRooted(WorkingDirectory)
-            ? Path.GetFullPath(WorkingDirectory)
-            : Path.GetFullPath(Path.Combine(repositoryRoot, WorkingDirectory));
+        var workingPath = Path.GetFullPath(Path.Combine(repositoryRoot, workingDirectory));
         var artifactsRoot = Path.GetFullPath(Path.Combine(repositoryRoot, "artifacts"));
         var artifactsPrefix = artifactsRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
@@ -45,7 +144,8 @@ internal static class ConsumerCheck
         var versionProperty = $"-p:PackageVersionUnderTest={ExpectedVersion}";
         var project = Path.Combine(workingPath, "PackageConsumer.csproj");
         var packagesPath = Path.Combine(workingPath, "packages");
-        if (Dotnet(["restore", project, versionProperty, "--source", sourcePath, "--packages", packagesPath, "--no-cache", "--force-evaluate"], null) != 0)
+        var sources = otherSources.Prepend(sourcePath).SelectMany(source => new[] { "--source", source });
+        if (Dotnet(["restore", project, versionProperty, .. sources, "--packages", packagesPath, "--no-cache", "--force-evaluate", .. options], null) != 0)
         {
             throw new CheckFailedException(
                 "The isolated net10.0 consumer could not restore the packed release from " +
@@ -73,28 +173,15 @@ internal static class ConsumerCheck
                 "that will be published.");
         }
 
-        if (Dotnet(["build", project, versionProperty, "--configuration", "Release", "--no-restore"], null) != 0)
-        {
-            throw new CheckFailedException(
-                "The isolated net10.0 consumer restored the package but could not compile its public API.");
-        }
-
-        var output = new List<string>();
-        var exitCode = Dotnet(["run", "--project", project, versionProperty, "--configuration", "Release", "--no-build"], output);
-        if (exitCode != 0 || output.Any(line => !line.StartsWith("PACKAGE_CONSUMER_OK ", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new CheckFailedException(
-                "The isolated net10.0 consumer did not complete the manual Required-to-None flow. " +
-                $"Observed output: {string.Join(" ", output)}");
-        }
-
-        Console.WriteLine(string.Join(Environment.NewLine, output));
-        Console.WriteLine("Package consumer validation passed.");
+        return (project, versionProperty);
     }
 
-    private static int Dotnet(string[] arguments, List<string>? capturedOutput)
+    private static int Dotnet(string[] arguments, List<string>? capturedOutput) =>
+        Start("dotnet", arguments, capturedOutput);
+
+    private static int Start(string program, string[] arguments, List<string>? capturedOutput)
     {
-        var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = capturedOutput is not null };
+        var info = new ProcessStartInfo(program) { RedirectStandardOutput = capturedOutput is not null };
         foreach (var argument in arguments)
         {
             info.ArgumentList.Add(argument);

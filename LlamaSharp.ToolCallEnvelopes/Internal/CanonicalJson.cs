@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
@@ -14,7 +15,7 @@ internal static class CanonicalJson
         Write(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("text", text);
+            writer.WriteString("text", JsonStringUnicode.ShowUnpairedSurrogates(text));
             writer.WriteEndObject();
         });
 
@@ -22,7 +23,7 @@ internal static class CanonicalJson
         Write(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("refusal", reason);
+            writer.WriteString("refusal", JsonStringUnicode.ShowUnpairedSurrogates(reason));
             writer.WriteEndObject();
         });
 
@@ -51,12 +52,14 @@ internal static class CanonicalJson
             writer.WriteStartObject("tool_result");
             writer.WriteNumber("call_index", call.Index);
             writer.WriteString("name", call.Name);
-            writer.WriteString("content", content);
+            writer.WriteString("content", JsonStringUnicode.ShowUnpairedSurrogates(content));
             writer.WriteEndObject();
             writer.WriteEndObject();
         });
 
-    internal static string SerializeString(string value) => JsonSerializer.Serialize(value);
+    // The encoder alone needs no reflection, so this also works in trimmed and native apps.
+    internal static string SerializeString(string value) =>
+        "\"" + JavaScriptEncoder.Default.Encode(value) + "\"";
 
     internal static string ComputeCatalogFingerprint(
         IReadOnlyList<ToolDefinition> tools,

@@ -1,26 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Supprocom.LlamaSharp.ToolCallEnvelopes</PackageId>
     <AssemblyName>LlamaSharp.ToolCallEnvelopes</AssemblyName>
     <RootNamespace>LlamaSharp.ToolCallEnvelopes</RootNamespace>
-    <Version>0.2.4</Version>
+    <Version>0.2.5</Version>
     <Authors>mkn8rn</Authors>
     <Title>LlamaSharp Tool Call Envelopes</Title>
     <PackageLicenseFile>PACKAGE-LICENSE.txt</PackageLicenseFile>
     <Description>Commercial or AGPL-3.0. Reliable LlamaSharp tool calling with a compiled JSON contract, manual turns, and managed orchestration.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
-    <PackageReleaseNotes>Correctness fixes for tool calls. Some schemas that compiled before are now refused with a message that says what to change.
-- Numbers are compared exactly. Before, 7.00000000000000000000000000001 passed a maximum of 7.
-- A model reply with broken Unicode is an ordinary parse error, so it can be retried. Before, it threw a different exception.
-- Tool schemas, descriptions and saved calls with broken Unicode are refused with a clear message.
-- An enum or const value longer than a plan limit is refused, and the message names the value and the limit. Before, an enum value could be left out without a word.
-- A tool name that ends with a line break is refused.
-- Long enum lists compile in well under a second, and very deeply nested schemas no longer throw or crash.
-- Error previews keep emoji whole.
+    <PackageReleaseNotes>Fixes for native apps and for text with broken characters.
+- The library works in native (AOT) apps and wherever reflection-based JSON is switched off. Before, compiling a plan threw an exception there.
+- Trimmed and native apps publish without warnings from this package.
+- Half an emoji in a tool result or an assistant message, for example when a result was cut short, reaches the model as its \uXXXX code. Before, it was silently replaced.
 
-Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 3.1 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
+This version comes with version 4.0 of the Supprocom Commercial License.
+
+Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 Security support until December 2031</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</RepositoryUrl>
@@ -61,7 +60,7 @@ Security support until December 2031</PackageReleaseNotes>
       <_SupprocomPackageLicenseText>Commercial or AGPL-3.0
 
 This package is available under your choice of two licenses:
-- the Supprocom Commercial License 3.1, for businesses with a subscription (https://supprocom.mkn8rn.com/)%3B or
+- the Supprocom Commercial License 4.0, for businesses with a subscription (https://supprocom.mkn8rn.com/)%3B or
 - the GNU Affero General Public License, version 3 (AGPL-3.0).
 
 Both texts follow. For each version, the COMMERCIAL-LICENSE file in the project's GitHub repository at the commit this package was built from prevails over this copy.
