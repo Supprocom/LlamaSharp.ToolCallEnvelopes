@@ -59,6 +59,35 @@ public sealed partial class StrictSchemaTests
         Unsupported(schema).Should().BeEmpty();
     }
 
+    [TestCase("""{"type":"string","maxLength":10.5}""")]
+    [TestCase("""{"type":"string","maxLength":-1}""")]
+    [TestCase("""{"type":"string","minLength":"2"}""")]
+    [TestCase("""{"type":"string","maxLength":2147483648}""")]
+    [TestCase("""{"type":"string","maxLength":1e400}""")]
+    [TestCase("""{"type":"string","minLength":3,"maxLength":2}""")]
+    [TestCase("""{"type":"array","minItems":3,"maxItems":2}""")]
+    [TestCase("""{"type":"array","maxItems":1.5}""")]
+    [TestCase("""{"type":"array","items":[{"type":"string"}],"minItems":2}""")]
+    [TestCase("""{"type":"array","items":[{"type":"string"},{"type":"string"}],"maxItems":1}""")]
+    [TestCase("""{"type":"number","minimum":0.5}""")]
+    [TestCase("""{"type":"integer","minimum":0.5}""")]
+    [TestCase("""{"type":"integer","minimum":3000000000,"maximum":3000000001}""")]
+    [TestCase("""{"type":"integer","maximum":"5"}""")]
+    public void LimitThatCannotBeRead_OrCannotBeMet_IsRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [TestCase("""{"type":"string","minLength":2.0,"maxLength":10.0}""", "char{2,10}")]
+    [TestCase("""{"type":"string","maxLength":1e1}""", "char{0,10}")]
+    [TestCase("""{"type":"array","maxItems":3.0}""", "){0,2}")]
+    [TestCase("""{"type":"integer","minimum":1,"maximum":3}""", "\"1\" | \"2\" | \"3\"")]
+    public void WholeNumberLimit_IsEnforced(string schema, string rule)
+    {
+        Unsupported(schema).Should().BeEmpty();
+        Grammar(schema).Should().Contain(rule);
+    }
+
     [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
     [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
     [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]

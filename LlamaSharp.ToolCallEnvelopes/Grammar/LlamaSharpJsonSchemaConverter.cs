@@ -693,6 +693,11 @@ public static class LlamaSharpJsonSchemaConverter
                 }
                 if (parts.Count == 0)
                     return EmitPrimitiveRef("array");
+                // Exactly this many items are written, so the limits must agree.
+                if (ReadCount(schema, "minItems", pointer) > parts.Count)
+                    TrackUnsupported($"{pointer}/minItems (more than the tuple holds)");
+                if (ReadCount(schema, "maxItems", pointer) < parts.Count)
+                    TrackUnsupported($"{pointer}/maxItems (less than the tuple holds)");
                 var tupleBody = "\"[\" ws " +
                     string.Join(" ws \",\" ws ", parts) +
                     " ws \"]\"";
@@ -706,8 +711,10 @@ public static class LlamaSharpJsonSchemaConverter
                 itemRule = VisitInside(singleItems, $"{pointer}/items", hint + "-item");
             }
 
-            var min = TryGetInt(schema, "minItems");
-            var max = TryGetInt(schema, "maxItems");
+            var min = ReadCount(schema, "minItems", pointer);
+            var max = ReadCount(schema, "maxItems", pointer);
+            if (min > max)
+                TrackUnsupported($"{pointer}/minItems (greater than maxItems)");
             if (min.HasValue && min.Value > ArrayLowerBoundCap)
             {
                 TrackUnsupported($"{pointer}/minItems (> {ArrayLowerBoundCap}; relaxed)");
@@ -815,8 +822,13 @@ public static class LlamaSharpJsonSchemaConverter
                 TrackUnsupported($"{pointer}/pattern");
             }
 
-            var min = TryGetInt(schema, "minLength") ?? 0;
-            var max = TryGetInt(schema, "maxLength");
+            var min = ReadCount(schema, "minLength", pointer) ?? 0;
+            var max = ReadCount(schema, "maxLength", pointer);
+            if (min > max)
+            {
+                TrackUnsupported($"{pointer}/minLength (greater than maxLength)");
+                max = min;
+            }
 
             if (min == 0 && !max.HasValue)
                 return EmitPrimitiveRef("string");
@@ -847,6 +859,10 @@ public static class LlamaSharpJsonSchemaConverter
         {
             var min = TryGetInt(schema, "minimum");
             var max = TryGetInt(schema, "maximum");
+            if (!min.HasValue && schema.TryGetProperty("minimum", out _))
+                TrackUnsupported($"{pointer}/minimum (not enforced)");
+            if (!max.HasValue && schema.TryGetProperty("maximum", out _))
+                TrackUnsupported($"{pointer}/maximum (not enforced)");
 
             var basePrim = integerOnly ? "integer" : "number";
 
@@ -1222,6 +1238,16 @@ public static class LlamaSharpJsonSchemaConverter
             if (a.ValueKind == JsonValueKind.True) return (true, null);
             if (a.ValueKind == JsonValueKind.Object) return (null, a);
             return (null, null);
+        }
+
+        // A length or item limit, which may be written 10.0. Null when absent.
+        private int? ReadCount(JsonElement schema, string name, string pointer)
+        {
+            if (!schema.TryGetProperty(name, out var el)) return null;
+            if (JsonNumbers.TryGetWhole(el, out var count) && count is >= 0 and <= int.MaxValue)
+                return (int)count;
+            TrackUnsupported($"{pointer}/{name} (not a whole number from 0 to {int.MaxValue})");
+            return null;
         }
 
         private static int? TryGetInt(JsonElement schema, string name)
