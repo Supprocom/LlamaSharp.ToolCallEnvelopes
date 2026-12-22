@@ -5,10 +5,9 @@ internal static class ToolEnvelopeErrorMessages
     internal static string Create(
         ToolEnvelopeErrorCode code,
         string problem,
-        string jsonPointer,
-        ToolEnvelopeErrorCode recoveryAs) =>
+        string jsonPointer) =>
         $"The model response is invalid at {DisplayPointer(jsonPointer)} ({code}). {problem} "
-        + $"Recovery: {RecoveryFor(recoveryAs)}";
+        + $"Recovery: {RecoveryFor(code)}";
 
     private static string RecoveryFor(ToolEnvelopeErrorCode code) => code switch
     {

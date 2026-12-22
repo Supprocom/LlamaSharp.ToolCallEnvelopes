@@ -198,13 +198,11 @@ public sealed class ToolEnvelopePlan
                 Options.Limits,
                 out var violation))
         {
-            // A repeated property has its own code, but the recovery advice for arguments applies.
             error = Error(
                 violation!.Code,
                 violation.Message,
                 violation.JsonPointer,
-                arguments.GetRawText(),
-                recoveryAs: ToolEnvelopeErrorCode.SchemaViolation);
+                arguments.GetRawText());
             return false;
         }
 
@@ -218,11 +216,10 @@ public sealed class ToolEnvelopePlan
         ToolEnvelopeErrorCode code,
         string message,
         string pointer,
-        string payload,
-        ToolEnvelopeErrorCode? recoveryAs = null) =>
+        string payload) =>
         new(
             code,
-            ToolEnvelopeErrorMessages.Create(code, message, pointer, recoveryAs ?? code),
+            ToolEnvelopeErrorMessages.Create(code, message, pointer),
             pointer,
             CreateDiagnosticPreview(payload));
 
