@@ -10,6 +10,13 @@ namespace LlamaSharp.ToolCallEnvelopes;
 /// </summary>
 public sealed class ToolEnvelopeStreamReader
 {
+    private const string TextName = "text";
+    private const string ToolCallsName = "tool_calls";
+    private const string RefusalName = "refusal";
+
+    private static readonly int LongestRootName =
+        new[] { TextName, ToolCallsName, RefusalName }.Max(name => name.Length);
+
     private readonly ToolEnvelopeTurn _turn;
     private readonly StringBuilder _raw = new();
     private ProjectionKind _projection;
@@ -53,7 +60,9 @@ public sealed class ToolEnvelopeStreamReader
         }
 
         _raw.Append(fragment);
-        if (_projection == ProjectionKind.Unknown)
+        // Detection reads the whole buffer, and whitespace alone decides nothing: the next other
+        // character has all of it read again.
+        if (_projection == ProjectionKind.Unknown && fragment.AsSpan().ContainsAnyExcept(" \t\r\n"))
         {
             var detection = DetectProjection(_raw);
             _projection = detection.Kind;
@@ -314,9 +323,9 @@ public sealed class ToolEnvelopeStreamReader
             return ProjectionDetection.Unsupported;
         SkipWhitespace(raw, ref index);
 
-        if (property == "tool_calls")
+        if (property == ToolCallsName)
             return new ProjectionDetection(ProjectionKind.ToolCalls, -1);
-        if (property is not ("text" or "refusal"))
+        if (property is not (TextName or RefusalName))
             return ProjectionDetection.Unsupported;
         if (index >= raw.Length)
             return ProjectionDetection.Incomplete;
@@ -324,7 +333,7 @@ public sealed class ToolEnvelopeStreamReader
             return ProjectionDetection.Unsupported;
 
         return new ProjectionDetection(
-            property == "text" ? ProjectionKind.Text : ProjectionKind.Refusal,
+            property == TextName ? ProjectionKind.Text : ProjectionKind.Refusal,
             index + 1);
     }
 
@@ -362,6 +371,12 @@ public sealed class ToolEnvelopeStreamReader
             }
 
             text.Append(character);
+            // No longer name is one of the three, so the rest of it need not be read.
+            if (text.Length > LongestRootName)
+            {
+                complete = true;
+                return false;
+            }
         }
 
         return false;
