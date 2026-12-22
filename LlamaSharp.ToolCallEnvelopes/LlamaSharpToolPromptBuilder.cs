@@ -70,6 +70,7 @@ public static class LlamaSharpToolPromptBuilder
         ToolPromptOptions options,
         bool catalogAuthoritative)
     {
+        var escaper = SpecialTokenEscaper.Create(options.SpecialTokens, nameof(options));
         var history = new List<ToolPromptMessage>
         {
             new(
@@ -91,19 +92,21 @@ public static class LlamaSharpToolPromptBuilder
                     break;
 
                 case "tool":
-                    history.Add(new ToolPromptMessage(ToolPromptRole.User, FormatToolResult(message)));
+                    history.Add(new ToolPromptMessage(
+                        ToolPromptRole.User,
+                        escaper.InJson(FormatToolResult(message))));
                     break;
 
                 case "assistant" when message.ToolCalls is { Count: > 0 }:
                     history.Add(new ToolPromptMessage(
                         ToolPromptRole.Assistant,
-                        FormatAssistantToolCalls(message, options.EnvelopeMode)));
+                        escaper.InJson(FormatAssistantToolCalls(message, options.EnvelopeMode))));
                     break;
 
                 case "assistant":
                     history.Add(new ToolPromptMessage(
                         ToolPromptRole.Assistant,
-                        FormatAssistantMessage(message.Content, options.EnvelopeMode)));
+                        escaper.InJson(FormatAssistantMessage(message.Content, options.EnvelopeMode))));
                     break;
 
                 default:
@@ -161,6 +164,7 @@ public static class LlamaSharpToolPromptBuilder
         ToolPromptOptions options,
         bool catalogAuthoritative)
     {
+        var escaper = SpecialTokenEscaper.Create(options.SpecialTokens, nameof(options));
         ValidateAuthoritativeCatalog(options.ToolChoice, tools, catalogAuthoritative);
         var promptTools = SelectPromptTools(tools, options.ToolChoice);
 
@@ -200,9 +204,9 @@ public static class LlamaSharpToolPromptBuilder
 
                 sb.Append("### ");
                 sb.AppendLine(tool.Name);
-                sb.AppendLine(tool.Description ?? string.Empty);
+                sb.AppendLine(escaper.InText(tool.Description ?? string.Empty));
 
-                AppendToolParameters(sb, tool);
+                AppendToolParameters(sb, tool, escaper);
 
                 sb.AppendLine();
             }
@@ -299,7 +303,10 @@ public static class LlamaSharpToolPromptBuilder
         sb.AppendLine();
     }
 
-    private static void AppendToolParameters(StringBuilder sb, ToolDefinition tool)
+    private static void AppendToolParameters(
+        StringBuilder sb,
+        ToolDefinition tool,
+        SpecialTokenEscaper escaper)
     {
         if (tool.ParametersSchema.ValueKind != JsonValueKind.Object
             || !tool.ParametersSchema.TryGetProperty("properties", out var properties)
@@ -341,14 +348,14 @@ public static class LlamaSharpToolPromptBuilder
             }
 
             sb.Append("  - `");
-            sb.Append(parameter.Name);
+            sb.Append(escaper.InText(parameter.Name));
             sb.Append("` (");
-            sb.Append(typeName);
+            sb.Append(escaper.InText(typeName));
             sb.Append(required.Contains(parameter.Name) ? ", required)" : ", optional)");
             if (!string.IsNullOrEmpty(description))
             {
                 sb.Append(": ");
-                sb.Append(description);
+                sb.Append(escaper.InText(description));
             }
             sb.AppendLine();
         }

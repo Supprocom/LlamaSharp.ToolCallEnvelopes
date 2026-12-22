@@ -78,4 +78,12 @@ public sealed record ToolPromptOptions
     public bool StrictTools { get; init; }
     public bool AllowRefusal { get; init; }
     public int ImageCount { get; init; }
+
+    /// <summary>
+    /// Strings that the loaded model's vocabulary reads as special tokens, such
+    /// as <c>[INST]</c>. Where they occur in tool descriptions, tool results and
+    /// earlier assistant turns, they are written with a \uXXXX escape. The
+    /// system prompt and user messages are not changed.
+    /// </summary>
+    public IReadOnlyList<string> SpecialTokens { get; init; } = [];
 }

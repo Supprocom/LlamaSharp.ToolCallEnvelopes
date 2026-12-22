@@ -46,6 +46,12 @@ public sealed record LlamaSharpToolRunOptions
     /// inference and is reported as <c>OutputTooLarge</c>. Must be above zero.
     /// </summary>
     public int MaxOutputCharacters { get; init; } = 1_048_576;
+
+    /// <summary>
+    /// Passed to <see cref="ToolPromptOptions.SpecialTokens"/>, and applied to
+    /// the error text of a repair request.
+    /// </summary>
+    public IReadOnlyList<string> SpecialTokens { get; init; } = [];
 }
 
 /// <summary>
@@ -221,6 +227,7 @@ public static class LlamaSharpToolCallRunner
         options ??= new LlamaSharpToolRunOptions();
         ArgumentNullException.ThrowIfNull(options.ToolChoice);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOutputCharacters);
+        var escaper = SpecialTokenEscaper.Create(options.SpecialTokens, nameof(options));
 
         var started = Stopwatch.StartNew();
         var messages = new List<ToolAwareMessage>(conversation);
@@ -271,6 +278,7 @@ public static class LlamaSharpToolCallRunner
                         EnvelopeMode = options.EnvelopeMode,
                         StrictTools = options.StrictTools,
                         AllowRefusal = options.AllowRefusal,
+                        SpecialTokens = options.SpecialTokens,
                     });
                 grammar = LlamaSharpToolGrammar.BuildCompleteEnvelopeGrammar(
                     tools,
@@ -431,7 +439,7 @@ public static class LlamaSharpToolCallRunner
                 {
                     repairCount++;
                     yield return new ToolEnvelopeRepairStarted(streamError);
-                    messages.Add(ToolAwareMessage.User(BuildRepairPrompt(streamError)));
+                    messages.Add(ToolAwareMessage.User(BuildRepairPrompt(streamError, escaper)));
                     continue;
                 }
 
@@ -461,7 +469,7 @@ public static class LlamaSharpToolCallRunner
                 {
                     repairCount++;
                     yield return new ToolEnvelopeRepairStarted(parseError);
-                    messages.Add(ToolAwareMessage.User(BuildRepairPrompt(parseError)));
+                    messages.Add(ToolAwareMessage.User(BuildRepairPrompt(parseError, escaper)));
                     continue;
                 }
 
@@ -580,10 +588,15 @@ public static class LlamaSharpToolCallRunner
     private static bool CanRepair(LlamaSharpToolRunOptions options, int repairCount) =>
         options.RepairInvalidEnvelope && repairCount < Math.Max(0, options.MaxRepairAttempts);
 
-    private static string BuildRepairPrompt(LlamaSharpToolEnvelopeException error) =>
+    // The path and message can quote the reply, and go into a user message,
+    // which the prompt builder leaves as it is.
+    private static string BuildRepairPrompt(
+        LlamaSharpToolEnvelopeException error,
+        SpecialTokenEscaper escaper) =>
         "Your previous response was not a valid tool envelope. Return one corrected " +
-        $"envelope only. Error code: {error.Code}. JSON path: {error.JsonPath}. " +
-        $"Problem: {error.Message}";
+        "envelope only. " +
+        escaper.InText(
+            $"Error code: {error.Code}. JSON path: {error.JsonPath}. Problem: {error.Message}");
 
     private static LlamaSharpToolRunError ToRunError(
         LlamaSharpToolEnvelopeException error,
