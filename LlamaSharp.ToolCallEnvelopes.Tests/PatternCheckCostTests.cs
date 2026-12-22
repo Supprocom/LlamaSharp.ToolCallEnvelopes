@@ -19,7 +19,7 @@ public sealed class PatternCheckCostTests
     // text. The check is given up in time and the call is not carried out.
     [Test]
     public void PatternWhoseWaysMultiply_IsGivenUpInTime() =>
-        Run("(?:(?:a{0,40}){40})*", 10_000).Should().Be(0);
+        Run("(?:(?:a{0,40}){40})*", 4_000).Should().Be(0);
 
     // Ordinary patterns that keep many ways open at once.
     [TestCase("(?:[a-z ]{1,39}){1,49}", 1_911)]
