@@ -61,6 +61,22 @@ internal static class CanonicalJson
     internal static string SerializeString(string value) =>
         "\"" + JavaScriptEncoder.Default.Encode(value) + "\"";
 
+    // For JSON text placed in a prompt. In JSON text these characters occur only inside
+    // strings, so writing them as escapes leaves every value equal.
+    internal static string EscapeForPrompt(string json)
+    {
+        var output = new StringBuilder(json.Length);
+        foreach (var character in json)
+        {
+            if (character is '<' or (>= '\u007F' and <= '\u009F') or '\u2028' or '\u2029')
+                output.Append($"\\u{(int)character:X4}");
+            else
+                output.Append(character);
+        }
+
+        return output.ToString();
+    }
+
     internal static string ComputeCatalogFingerprint(
         IReadOnlyList<ToolDefinition> tools,
         ToolEnvelopePlanOptions options)

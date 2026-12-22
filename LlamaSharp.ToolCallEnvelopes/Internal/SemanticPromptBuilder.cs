@@ -177,9 +177,13 @@ internal static class SemanticPromptBuilder
             output.Append(", ").Append(requirement);
 
         if (node.Constant is { } constant)
-            output.Append(", exactly ").Append(constant.GetRawText());
+            output.Append(", exactly ").Append(CanonicalJson.EscapeForPrompt(constant.GetRawText()));
         else if (node.EnumValues.Count > 0)
-            output.Append(", one of [").AppendJoin(",", node.EnumValues.Select(value => value.GetRawText())).Append(']');
+        {
+            var values = node.EnumValues.Select(
+                value => CanonicalJson.EscapeForPrompt(value.GetRawText()));
+            output.Append(", one of [").AppendJoin(",", values).Append(']');
+        }
 
         switch (node.Kind)
         {
