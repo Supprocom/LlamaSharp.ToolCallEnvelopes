@@ -76,6 +76,12 @@ public static class ToolDefinitionValidator
                 continue;
             }
 
+            if (!JsonUnicode.IsValid(tool.ParametersSchema))
+            {
+                errors.Add(new(displayName, "$", "Parameter schema contains invalid Unicode."));
+                continue;
+            }
+
             if (options.RequireObjectRoot
                 && tool.ParametersSchema.TryGetProperty("type", out var typeElement)
                 && (typeElement.ValueKind != JsonValueKind.String

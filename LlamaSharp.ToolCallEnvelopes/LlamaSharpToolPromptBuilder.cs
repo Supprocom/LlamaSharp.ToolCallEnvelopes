@@ -191,6 +191,13 @@ public static class LlamaSharpToolPromptBuilder
 
             foreach (var tool in promptTools)
             {
+                if (!JsonUnicode.IsValid(tool.ParametersSchema))
+                {
+                    throw new ArgumentException(
+                        $"The parameter schema of tool '{tool.Name}' contains invalid Unicode.",
+                        nameof(tools));
+                }
+
                 sb.Append("### ");
                 sb.AppendLine(tool.Name);
                 sb.AppendLine(tool.Description ?? string.Empty);
@@ -430,6 +437,8 @@ public static class LlamaSharpToolPromptBuilder
             using var document = JsonDocument.Parse(argumentsJson);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new ArgumentException("Tool call arguments must be a JSON object.", nameof(argumentsJson));
+            if (!JsonUnicode.IsValid(document.RootElement))
+                throw new ArgumentException("Tool call arguments contain invalid Unicode.", nameof(argumentsJson));
 
             return document.RootElement.Clone();
         }

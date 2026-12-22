@@ -75,6 +75,12 @@ public static class LlamaSharpJsonSchemaConverter
             return false;
         }
 
+        if (!JsonUnicode.IsValid(schema))
+        {
+            unsupportedKeywords = new[] { "/ (invalid Unicode)" };
+            return false;
+        }
+
         var cacheKey = ComputeCacheKey(schema);
         if (_grammarCache.TryGetValue(cacheKey, out var cached))
         {
@@ -132,6 +138,12 @@ public static class LlamaSharpJsonSchemaConverter
         if (schema.ValueKind != JsonValueKind.Object)
         {
             unsupportedKeywords = new[] { "/ (non-object schema root)" };
+            return false;
+        }
+
+        if (!JsonUnicode.IsValid(schema))
+        {
+            unsupportedKeywords = new[] { "/ (invalid Unicode)" };
             return false;
         }
 

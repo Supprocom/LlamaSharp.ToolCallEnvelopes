@@ -269,6 +269,11 @@ public static class LlamaSharpToolGrammar
                     throw new LlamaSharpToolSchemaException(tool.Name, unsupported);
                 }
 
+                if (!JsonUnicode.IsValid(tool.ParametersSchema))
+                {
+                    throw new LlamaSharpToolSchemaException(tool.Name, ["/ (invalid Unicode)"]);
+                }
+
                 var parameterSchema = NormalizeToolParameterSchema(tool);
                 if (!LlamaSharpJsonSchemaConverter.TryConvertFragment(
                         parameterSchema,
