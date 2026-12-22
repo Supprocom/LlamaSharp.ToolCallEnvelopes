@@ -143,6 +143,25 @@ public sealed partial class StrictSchemaTests
         Unsupported(schema).Should().BeEmpty();
     }
 
+    [TestCase("""{"type":"string","format":"uuid","pattern":"a+"}""")]
+    [TestCase("""{"type":"string","format":"email","maxLength":20}""")]
+    [TestCase("""{"type":"string","format":"date","minLength":1}""")]
+    [TestCase("""{"type":"string","pattern":"a+","maxLength":3}""")]
+    [TestCase("""{"type":"string","pattern":"a+","minLength":2}""")]
+    public void TwoStringConstraints_AreRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [TestCase("""{"type":"string","format":"uuid","minLength":0}""")]
+    [TestCase("""{"type":"string","pattern":"a+","minLength":0}""")]
+    [TestCase("""{"type":"string","format":"uuid","pattern":""}""")]
+    [TestCase("""{"type":"string","minLength":1,"maxLength":3}""")]
+    public void OneStringConstraint_IsKept(string schema)
+    {
+        Unsupported(schema).Should().BeEmpty();
+    }
+
     [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
     [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
     [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]

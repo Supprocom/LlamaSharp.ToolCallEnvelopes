@@ -925,6 +925,27 @@ public static class LlamaSharpJsonSchemaConverter
             return EmitNamedRule(hint + "-arr", body, repetitions, pointer);
         }
 
+        // One rule is written for a string: by format, else by pattern, else by
+        // length. A second constraint beside the first would be dropped.
+        private void TrackStringCombinations(JsonElement schema, string pointer)
+        {
+            var hasFormat = HasText(schema, "format");
+            var hasPattern = HasText(schema, "pattern");
+            var hasLength = schema.TryGetProperty("maxLength", out _)
+                            || (schema.TryGetProperty("minLength", out var min)
+                                && !(JsonNumbers.TryGetWhole(min, out var count) && count == 0));
+
+            if (hasFormat && (hasPattern || hasLength))
+                TrackUnsupported($"{pointer}/format (beside pattern or length limits)");
+            if (hasPattern && hasLength)
+                TrackUnsupported($"{pointer}/pattern (beside length limits)");
+        }
+
+        private static bool HasText(JsonElement schema, string name) =>
+            schema.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+            && value.GetString() is { Length: > 0 };
+
         private string EmitString(JsonElement schema, string pointer, string hint)
         {
             foreach (var keyword in new[] { "format", "pattern" })
@@ -932,6 +953,8 @@ public static class LlamaSharpJsonSchemaConverter
                 if (schema.TryGetProperty(keyword, out var value) && value.ValueKind != JsonValueKind.String)
                     TrackUnsupported($"{pointer}/{keyword} (invalid kind)");
             }
+
+            TrackStringCombinations(schema, pointer);
 
             // Phase 5 — honour a supported `format` keyword by emitting
             // a specialised rule from LlamaSharpStringFormatGrammars.
