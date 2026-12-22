@@ -901,6 +901,14 @@ public static class LlamaSharpJsonSchemaConverter
                 min = null;
             }
 
+            // The optional items are written as one repetition, which llama.cpp
+            // cannot load from this size on.
+            if (max.HasValue && max.Value - Math.Max(min ?? 0, 1) >= LlamaSharpRegexToGrammar.LlamaRepetitionThreshold)
+            {
+                TrackUnsupported($"{pointer}/maxItems (more than llama.cpp can repeat; relaxed)");
+                max = null;
+            }
+
             string body;
             long repetitions = 0;
             if (!min.HasValue && !max.HasValue)
@@ -1020,7 +1028,8 @@ public static class LlamaSharpJsonSchemaConverter
                 patternEl.ValueKind == JsonValueKind.String &&
                 patternEl.GetString() is { Length: > 0 } pattern)
             {
-                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody, out var repeated, out _))
+                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody, out var repeated, out _, out var loads)
+                    && loads)
                     return EmitNamedRule(hint + "-pat", patternBody, repeated, pointer);
                 TrackUnsupported($"{pointer}/pattern");
             }

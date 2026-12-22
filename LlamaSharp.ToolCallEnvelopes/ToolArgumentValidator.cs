@@ -254,7 +254,7 @@ internal sealed class ToolArgumentValidator
         {
             if (!_patterns.TryGetValue(source, out var matcher))
             {
-                LlamaSharpRegexToGrammar.TryConvert(source, out _, out _, out matcher);
+                LlamaSharpRegexToGrammar.TryConvert(source, out _, out _, out matcher, out _);
                 _patterns.Add(source, matcher);
             }
 
