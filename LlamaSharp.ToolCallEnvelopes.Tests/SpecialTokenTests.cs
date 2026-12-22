@@ -119,6 +119,28 @@ public sealed class SpecialTokenTests
         prompt.Should().Contain(message => message.Content.Contains("\\u005BINST]"));
     }
 
+    [TestCase("[INST] x")]
+    [TestCase("{\"[INST]\":1}")]
+    public async Task RepairMessagesUsedInAnotherPlan_HoldNoTokenOfThatPlan(string rejected)
+    {
+        var executor = new QueueExecutor(rejected, "{\"text\":\"done\"}");
+        await ToolEnvelopeRunner.RunAsync(
+            executor,
+            Plan([], TestCatalog.Weather()),
+            "Answer.",
+            [ToolMessage.User("Hello")],
+            (_, _) => ValueTask.FromResult("{}"));
+        var history = executor.Turns[1].Prompt
+            .Where(message => message.Role != ToolMessageRole.System)
+            .ToArray();
+
+        var prompt = Plan(Tokens, TestCatalog.Weather()).CreateTurn("Answer.", history).Prompt;
+
+        foreach (var message in prompt)
+            message.Content.Should().NotContainAny(Tokens);
+        prompt[1].Should().BeSameAs(history[0]);
+    }
+
     [Test]
     public void AnEmptyList_ChangesNothingAndAFilledOneChangesTheFingerprint()
     {

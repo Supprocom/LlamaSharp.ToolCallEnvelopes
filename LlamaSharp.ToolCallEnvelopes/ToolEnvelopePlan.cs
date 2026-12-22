@@ -292,14 +292,16 @@ public sealed class ToolEnvelopePlan
                 variant.Grammar.Length));
     }
 
-    // Assistant and tool messages are canonical JSON that quotes data. The caller's own user
-    // text stays as written.
+    // Assistant and tool messages are canonical JSON that quotes data, and repair messages may
+    // have been written by another plan. The caller's own user text stays as written.
     private ToolMessage WithoutSpecialTokens(ToolMessage message)
     {
-        if (message.Role is not (ToolMessageRole.Assistant or ToolMessageRole.Tool))
+        if (message.Role == ToolMessageRole.User && !message.IsRepairText)
             return message;
 
-        var content = _escaper.InJson(message.Content);
+        var content = message.IsRepairText
+            ? _escaper.InText(message.Content)
+            : _escaper.InJson(message.Content);
         return ReferenceEquals(content, message.Content) ? message : message.WithContent(content);
     }
 
