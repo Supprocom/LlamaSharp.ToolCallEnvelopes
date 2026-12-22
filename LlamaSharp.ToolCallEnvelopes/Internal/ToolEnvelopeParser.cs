@@ -341,18 +341,7 @@ internal static class ToolEnvelopeParser
 
             var nameValue = properties.Single(property => property.Name == "name").Value;
             var arguments = properties.Single(property => property.Name == "arguments").Value;
-            if (nameValue.ValueKind == JsonValueKind.String
-                && !JsonStringUnicode.TryValidate(nameValue, out var nameProblem))
-            {
-                error = plan.Error(
-                    ToolEnvelopeErrorCode.MalformedJson,
-                    nameProblem,
-                    $"{callPointer}/name",
-                    output);
-                return false;
-            }
-
-            if (nameValue.ValueKind != JsonValueKind.String || nameValue.GetString() is not { } name)
+            if (nameValue.ValueKind != JsonValueKind.String)
             {
                 error = plan.Error(
                     ToolEnvelopeErrorCode.InvalidPropertyType,
@@ -362,6 +351,18 @@ internal static class ToolEnvelopeParser
                     output);
                 return false;
             }
+
+            if (!JsonStringUnicode.TryValidate(nameValue, out var nameProblem))
+            {
+                error = plan.Error(
+                    ToolEnvelopeErrorCode.MalformedJson,
+                    nameProblem,
+                    $"{callPointer}/name",
+                    output);
+                return false;
+            }
+
+            var name = JsonStringUnicode.Text(nameValue);
 
             if (turn.Choice.Kind == ToolChoiceKind.Named
                 && !string.Equals(name, turn.Choice.ToolName, StringComparison.Ordinal))

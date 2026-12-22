@@ -34,9 +34,7 @@ internal static class SemanticPromptBuilder
         ToolEnvelopePlanOptions options)
     {
         var allowsAssistant = choice.Kind is ToolChoiceKind.Auto or ToolChoiceKind.None;
-        var allowsTools =
-            (choice.Kind is ToolChoiceKind.Auto or ToolChoiceKind.Required or ToolChoiceKind.Named)
-            && tools.Count > 0;
+        var allowsTools = tools.Count > 0;
         var output = new StringBuilder()
             .Append("OUTPUT_CONTRACT\n")
             .Append("Return exactly one compact JSON object and no surrounding text.\n");

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 
@@ -90,14 +91,17 @@ internal sealed class SchemaKeywordReader
         foreach (var value in required.EnumerateArray())
         {
             var itemPointer = JsonPointers.Index(JsonPointers.Property(pointer, "required"), index++);
-            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } name)
+            if (value.ValueKind != JsonValueKind.String)
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
                     "Every required entry must be a string.",
                     itemPointer);
+                continue;
             }
-            else if (!names.Add(name))
+
+            var name = JsonStringUnicode.Text(value);
+            if (!names.Add(name))
             {
                 _context.Add(
                     ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
@@ -459,14 +463,12 @@ internal sealed class SchemaKeywordReader
 
     private static bool ValueMatchesKind(JsonElement value, SchemaKind kind) => kind switch
     {
-        SchemaKind.Object => value.ValueKind == JsonValueKind.Object,
-        SchemaKind.Array => value.ValueKind == JsonValueKind.Array,
         SchemaKind.String => value.ValueKind == JsonValueKind.String,
         SchemaKind.Integer => TryReadNumber(value, out var number) && number.IsInteger,
         SchemaKind.Number => TryReadNumber(value, out _),
         SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         SchemaKind.Null => value.ValueKind == JsonValueKind.Null,
-        _ => false,
+        _ => throw new UnreachableException("Only literal schema kinds take enum or const."),
     };
 
 }

@@ -90,69 +90,46 @@ internal static class JsonStringUnicode
     {
         for (var index = 0; index < raw.Length; index++)
         {
-            var character = raw[index];
-            if (character == '\\')
-            {
-                index++;
-                if (raw[index] != 'u')
-                    continue;
-
-                var escaped = ReadHexCodeUnit(raw, index + 1);
-                index += 4;
-                if (char.IsLowSurrogate((char)escaped))
-                {
-                    problem =
-                        $"The JSON string contains escaped low surrogate U+{escaped:X4} without "
-                        + "an immediately preceding escaped high surrogate.";
-                    return false;
-                }
-
-                if (!char.IsHighSurrogate((char)escaped))
-                    continue;
-
-                if (index + 6 >= raw.Length
-                    || raw[index + 1] != '\\'
-                    || raw[index + 2] != 'u')
-                {
-                    problem =
-                        $"The JSON string contains escaped high surrogate U+{escaped:X4} without "
-                        + "an immediately following escaped low surrogate.";
-                    return false;
-                }
-
-                var low = ReadHexCodeUnit(raw, index + 3);
-                if (!char.IsLowSurrogate((char)low))
-                {
-                    problem =
-                        $"The JSON string contains escaped high surrogate U+{escaped:X4} followed "
-                        + $"by U+{low:X4}, which is not a low surrogate.";
-                    return false;
-                }
-
-                index += 6;
+            if (raw[index] != '\\')
                 continue;
-            }
-
-            if (char.IsLowSurrogate(character))
-            {
-                problem =
-                    $"The JSON string contains raw low surrogate U+{(int)character:X4} without an "
-                    + "immediately preceding raw high surrogate.";
-                return false;
-            }
-
-            if (!char.IsHighSurrogate(character))
-                continue;
-
-            if (index + 1 >= raw.Length || !char.IsLowSurrogate(raw[index + 1]))
-            {
-                problem =
-                    $"The JSON string contains raw high surrogate U+{(int)character:X4} without an "
-                    + "immediately following raw low surrogate.";
-                return false;
-            }
 
             index++;
+            if (raw[index] != 'u')
+                continue;
+
+            var escaped = ReadHexCodeUnit(raw, index + 1);
+            index += 4;
+            if (char.IsLowSurrogate((char)escaped))
+            {
+                problem =
+                    $"The JSON string contains escaped low surrogate U+{escaped:X4} without "
+                    + "an immediately preceding escaped high surrogate.";
+                return false;
+            }
+
+            if (!char.IsHighSurrogate((char)escaped))
+                continue;
+
+            if (index + 6 >= raw.Length
+                || raw[index + 1] != '\\'
+                || raw[index + 2] != 'u')
+            {
+                problem =
+                    $"The JSON string contains escaped high surrogate U+{escaped:X4} without "
+                    + "an immediately following escaped low surrogate.";
+                return false;
+            }
+
+            var low = ReadHexCodeUnit(raw, index + 3);
+            if (!char.IsLowSurrogate((char)low))
+            {
+                problem =
+                    $"The JSON string contains escaped high surrogate U+{escaped:X4} followed "
+                    + $"by U+{low:X4}, which is not a low surrogate.";
+                return false;
+            }
+
+            index += 6;
         }
 
         problem = null;

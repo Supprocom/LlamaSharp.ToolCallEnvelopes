@@ -213,9 +213,10 @@ internal sealed class SchemaCompiler
         _keywords.ValidateReferenceKeywords(schema, pointer);
         var description = _keywords.ReadDescription(schema, pointer);
 
-        if (reference.ValueKind != JsonValueKind.String
-            || reference.GetString() is not { } referenceText
-            || !referenceText.StartsWith('#'))
+        var referenceText = reference.ValueKind == JsonValueKind.String
+            ? JsonStringUnicode.Text(reference)
+            : null;
+        if (referenceText?.StartsWith('#') != true)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.UnknownReference,
@@ -675,7 +676,6 @@ internal sealed class SchemaCompiler
             else if (target.ValueKind == JsonValueKind.Array
                       && int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
                       && (segment == "0" || segment[0] != '0')
-                      && index >= 0
                      && index < target.GetArrayLength())
             {
                 target = target[index];

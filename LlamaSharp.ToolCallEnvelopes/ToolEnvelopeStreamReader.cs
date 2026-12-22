@@ -45,9 +45,6 @@ public sealed class ToolEnvelopeStreamReader
             "A model stream fragment cannot be null. Yield non-null newly generated text; an empty "
             + "string is accepted when the adapter cannot avoid an empty fragment.");
         EnsureOpen();
-        if (fragment.Length == 0)
-            return Array.Empty<ToolEnvelopeStreamUpdate>();
-
         if (_raw.Length + fragment.Length > _turn.Plan.Options.Limits.MaxEnvelopeCharacters)
         {
             throw Reject(_turn.Plan.Error(
@@ -127,9 +124,6 @@ public sealed class ToolEnvelopeStreamReader
 
     private IReadOnlyList<ToolEnvelopeStreamUpdate> FeedString(bool isRefusal)
     {
-        if (_stringIndex < 0 || _stringIndex >= _raw.Length)
-            return Array.Empty<ToolEnvelopeStreamUpdate>();
-
         var decoded = new StringBuilder();
         while (_stringIndex < _raw.Length)
         {
@@ -197,10 +191,7 @@ public sealed class ToolEnvelopeStreamReader
                     "A JSON string contains an unescaped control character.");
             }
 
-            if (_pendingHighSurrogate is not null || char.IsSurrogate(character))
-                AppendUnicode(decoded, character);
-            else
-                decoded.Append(character);
+            AppendUnicode(decoded, character);
         }
 
         if (decoded.Length == 0)
@@ -362,12 +353,6 @@ public sealed class ToolEnvelopeStreamReader
                 value = text.ToString();
                 complete = true;
                 return true;
-            }
-
-            if (character == '\\' || character < 0x20)
-            {
-                complete = true;
-                return false;
             }
 
             text.Append(character);

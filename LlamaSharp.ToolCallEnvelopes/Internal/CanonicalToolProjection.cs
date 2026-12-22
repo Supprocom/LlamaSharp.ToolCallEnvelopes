@@ -6,7 +6,6 @@ internal sealed class CanonicalToolProjection
 {
     private readonly StringBuilder _token = new();
     private ToolPhase _phase;
-    private bool _tokenEscaped;
     private int _callIndex;
     private int _argumentDepth;
     private bool _argumentString;
@@ -15,7 +14,7 @@ internal sealed class CanonicalToolProjection
 
     internal IReadOnlyList<ToolEnvelopeStreamUpdate> Feed(string fragment)
     {
-        if (_disabled || fragment.Length == 0)
+        if (_disabled)
             return Array.Empty<ToolEnvelopeStreamUpdate>();
 
         var argumentFragments = new Dictionary<int, StringBuilder>();
@@ -63,7 +62,6 @@ internal sealed class CanonicalToolProjection
             ToolPhase.CallEnd => Expect(character, '}', ToolPhase.AfterCall),
             ToolPhase.AfterCall => FinishCall(character),
             ToolPhase.RootEnd => Expect(character, '}', ToolPhase.Done),
-            ToolPhase.Done => false,
             _ => false,
         };
     }
@@ -105,7 +103,7 @@ internal sealed class CanonicalToolProjection
                 _phase = ToolPhase.CallEnd;
         }
 
-        return _argumentDepth >= 0;
+        return true;
     }
 
     private bool StartArguments(
@@ -151,20 +149,14 @@ internal sealed class CanonicalToolProjection
         if (character != '"')
             return false;
         _token.Clear();
-        _tokenEscaped = false;
         _phase = tokenPhase;
         return true;
     }
 
     private bool ReadToken(char character, string? expected, ToolPhase next)
     {
-        if (_tokenEscaped)
-            return false;
         if (character == '\\')
-        {
-            _tokenEscaped = true;
             return false;
-        }
 
         if (character == '"')
         {
@@ -187,7 +179,6 @@ internal sealed class CanonicalToolProjection
     private static IReadOnlyList<ToolEnvelopeStreamUpdate> CreateUpdates(
         Dictionary<int, StringBuilder> fragments) =>
         fragments
-            .Where(item => item.Value.Length > 0)
             .OrderBy(item => item.Key)
             .Select(item => (ToolEnvelopeStreamUpdate)new ToolEnvelopeStreamUpdate.ToolArgumentsDelta(
                 item.Key,

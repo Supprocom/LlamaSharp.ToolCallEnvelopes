@@ -21,7 +21,6 @@ internal static class GrammarBuilder
         private readonly IReadOnlyList<CompiledTool> _tools;
         private readonly ToolEnvelopePlanOptions _options;
         private readonly List<(string Name, string Body)> _rules = [];
-        private readonly HashSet<string> _ruleNames = new(StringComparer.Ordinal);
         private readonly Dictionary<(int ToolIndex, int NodeId), string> _schemaRules = [];
         private readonly Dictionary<(string Atom, int Maximum), string> _atMostRules = [];
         private readonly Dictionary<(string Atom, int Power), string> _exactPowerRules = [];
@@ -61,10 +60,7 @@ internal static class GrammarBuilder
                         "assistant-character"));
             }
 
-            if (selectedTools.Count > 0
-                && (_choice.Kind is ToolChoiceKind.Auto
-                    or ToolChoiceKind.Required
-                    or ToolChoiceKind.Named))
+            if (selectedTools.Count > 0)
             {
                 rootAlternatives.Add("tool-request");
                 AddToolRequest(selectedTools);
@@ -84,16 +80,6 @@ internal static class GrammarBuilder
                         1,
                         _options.Limits.MaxRefusalCharacters,
                         "refusal-character"));
-            }
-
-            if (rootAlternatives.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"The compiled turn has no legal output branch for choice '{_choice}', "
-                    + $"{_tools.Count} catalog tool(s), and AllowRefusal={_options.AllowRefusal}. "
-                    + "This indicates a package defect because plan validation must reject an "
-                    + "impossible policy before grammar construction. Do not start inference; "
-                    + "report the plan options and catalog to the package maintainer.");
             }
 
             AddSharedRules();
@@ -255,9 +241,6 @@ internal static class GrammarBuilder
             var required = schema.Properties.Where(property => property.IsRequired).ToArray();
             var optional = schema.Properties.Where(property => !property.IsRequired).ToArray();
 
-            if (required.Length == 0 && optional.Length == 0)
-                return $"{Terminal("{")} gap {Terminal("}")}";
-
             if (required.Length > 0)
             {
                 var body = new StringBuilder();
@@ -361,19 +344,7 @@ internal static class GrammarBuilder
             return "number-value";
         }
 
-        private void AddRule(string name, string body)
-        {
-            if (!_ruleNames.Add(name))
-            {
-                throw new InvalidOperationException(
-                    $"Grammar rule '{name}' was generated more than once. This indicates a "
-                    + "package defect in schema-rule or bounded-repetition naming. No grammar is "
-                    + "safe to attach; report the catalog and plan options to the package "
-                    + "maintainer.");
-            }
-
-            _rules.Add((name, body));
-        }
+        private void AddRule(string name, string body) => _rules.Add((name, body));
 
         private string QuotedString(int minimum, int maximum, string rulePrefix)
         {
