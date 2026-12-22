@@ -47,7 +47,8 @@ internal static class ToolEnvelopePlanCompiler
                 ToolEnvelopePlanDiagnosticCode.CatalogPromptTooLarge,
                 $"The semantic catalog uses {used} characters; the plan limit is {limit}.",
                 string.Empty));
-            ThrowIfInvalid(diagnostics);
+            // Thrown here, so that the compiler sees a catalog below this point is complete.
+            throw new ToolEnvelopePlanException(Array.AsReadOnly(diagnostics.ToArray()));
         }
 
         var fingerprint = CanonicalJson.ComputeCatalogFingerprint(readOnlyTools, options);
