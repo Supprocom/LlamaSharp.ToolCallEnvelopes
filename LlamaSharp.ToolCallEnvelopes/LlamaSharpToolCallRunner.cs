@@ -35,6 +35,12 @@ public sealed record LlamaSharpToolRunOptions
     public int MaxTurns { get; init; } = 4;
     public string? SystemPrompt { get; init; }
     public bool AllowLegacyCalls { get; init; } = true;
+
+    /// <summary>
+    /// The most tool calls one reply may hold. A reply with more is refused and
+    /// none of its calls is carried out. Null, the default, sets no limit.
+    /// </summary>
+    public int? MaxToolCallsPerTurn { get; init; }
 }
 
 /// <summary>
@@ -517,6 +523,13 @@ public static class LlamaSharpToolCallRunner
             throw Refuse("ToolCallsNotAllowed", "Tool calls are not allowed in this turn.", "$.tool_calls");
         if (calls.Count > 1 && (!options.ParallelToolCalls || choice.Mode == ToolChoiceMode.Named))
             throw Refuse("TooManyToolCalls", "Only one tool call is allowed in this turn.", "$.tool_calls");
+        if (calls.Count > options.MaxToolCallsPerTurn)
+        {
+            throw Refuse(
+                "TooManyToolCalls",
+                $"At most {options.MaxToolCallsPerTurn} tool calls are allowed in this turn.",
+                "$.tool_calls");
+        }
 
         for (var index = 0; index < calls.Count; index++)
         {
