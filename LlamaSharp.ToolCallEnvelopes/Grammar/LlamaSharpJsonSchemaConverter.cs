@@ -722,6 +722,14 @@ public static class LlamaSharpJsonSchemaConverter
             var required = ReadRequired(schema);
             var (additionalAllowed, additionalSchema) = ReadAdditional(schema);
 
+            // Only declared properties can be made to appear.
+            var declared = new HashSet<string>(properties.Select(kv => kv.Key), StringComparer.Ordinal);
+            foreach (var name in required)
+            {
+                if (!declared.Contains(name))
+                    TrackUnsupported($"{pointer}/required ({name} is not declared in properties)");
+            }
+
             // Empty object (no props declared; no constraints) → open object.
             if (properties.Count == 0)
             {
@@ -746,7 +754,8 @@ public static class LlamaSharpJsonSchemaConverter
                 kvRuleNames[name] = kvRule;
             }
 
-            var reqNames = required.Where(r => kvRuleNames.ContainsKey(r)).ToList();
+            // A name listed twice must still be written only once.
+            var reqNames = required.Where(r => kvRuleNames.ContainsKey(r)).Distinct().ToList();
             var optNames = properties.Select(kv => kv.Key)
                 .Where(p => !reqNames.Contains(p)).ToList();
 
@@ -826,7 +835,8 @@ public static class LlamaSharpJsonSchemaConverter
 
             // Tuple form: items is an array of subschemas.
             if (schema.TryGetProperty("items", out var itemsEl) &&
-                itemsEl.ValueKind == JsonValueKind.Array)
+                itemsEl.ValueKind == JsonValueKind.Array &&
+                itemsEl.GetArrayLength() > 0)
             {
                 var parts = new List<string>();
                 var i = 0;
@@ -835,8 +845,6 @@ public static class LlamaSharpJsonSchemaConverter
                     parts.Add(VisitInside(sub, $"{pointer}/items/{i}", hint + $"-i{i}"));
                     i++;
                 }
-                if (parts.Count == 0)
-                    return EmitPrimitiveRef("array");
                 // Exactly this many items are written, so the limits must agree.
                 if (ReadCount(schema, "minItems", pointer) > parts.Count)
                     TrackUnsupported($"{pointer}/minItems (more than the tuple holds)");
@@ -848,6 +856,19 @@ public static class LlamaSharpJsonSchemaConverter
                 return EmitNamedRule(hint + "-arr", tupleBody);
             }
 
+            var min = ReadCount(schema, "minItems", pointer);
+            var max = ReadCount(schema, "maxItems", pointer);
+            if (min > max)
+                TrackUnsupported($"{pointer}/minItems (greater than maxItems)");
+
+            // No item at all. The repetition below would still write one.
+            var noItems = schema.TryGetProperty("items", out var anyItem)
+                          && anyItem.ValueKind == JsonValueKind.False;
+            if (noItems && min > 0)
+                TrackUnsupported($"{pointer}/minItems (items is false)");
+            if (noItems || max == 0)
+                return EmitNamedRule(hint + "-arr", "\"[\" ws \"]\"");
+
             string itemRule = "value";
             if (schema.TryGetProperty("items", out var singleItems) &&
                 singleItems.ValueKind == JsonValueKind.Object)
@@ -855,10 +876,6 @@ public static class LlamaSharpJsonSchemaConverter
                 itemRule = VisitInside(singleItems, $"{pointer}/items", hint + "-item");
             }
 
-            var min = ReadCount(schema, "minItems", pointer);
-            var max = ReadCount(schema, "maxItems", pointer);
-            if (min > max)
-                TrackUnsupported($"{pointer}/minItems (greater than maxItems)");
             if (min.HasValue && min.Value > ArrayLowerBoundCap)
             {
                 TrackUnsupported($"{pointer}/minItems (> {ArrayLowerBoundCap}; relaxed)");

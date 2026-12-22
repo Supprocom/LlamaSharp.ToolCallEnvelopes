@@ -162,6 +162,36 @@ public sealed partial class StrictSchemaTests
         Unsupported(schema).Should().BeEmpty();
     }
 
+    [TestCase("""{"type":"array","items":false,"minItems":1}""")]
+    [TestCase("""{"type":"array","maxItems":0,"minItems":1}""")]
+    [TestCase("""{"type":"string","enum":[]}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"type":"object","required":["a"]}}}""")]
+    [TestCase("""{"type":"object","properties":{"v":{"type":"object","properties":{"b":{"type":"string"}},"required":["a"],"additionalProperties":true}}}""")]
+    [TestCase("""{"type":"object","required":["a"]}""")]
+    public void EmptyOrUnwritableRule_IsRefused(string schema)
+    {
+        Unsupported(schema).Should().NotBeEmpty();
+    }
+
+    [TestCase("""{"type":"array","maxItems":0}""")]
+    [TestCase("""{"type":"array","items":false}""")]
+    [TestCase("""{"type":"array","items":{"type":"string"},"maxItems":0}""")]
+    [TestCase("""{"type":"array","items":false,"maxItems":5}""")]
+    [TestCase("""{"type":"array","items":[],"maxItems":0}""")]
+    public void ArrayThatMustBeEmpty_WritesOnlyTheEmptyArray(string schema)
+    {
+        Unsupported(schema).Should().BeEmpty();
+        Grammar(schema).Trim().Should().Be("t0-top-arr ::= \"[\" ws \"]\"");
+    }
+
+    [Test]
+    public void RequiredNameListedTwice_IsWrittenOnce()
+    {
+        const string schema = """{"type":"object","properties":{"a":{"type":"string"}},"required":["a","a"]}""";
+
+        Grammar(schema).Should().NotContain("t0-top-kv-a ws \",\" ws t0-top-kv-a");
+    }
+
     [TestCase("""{"$ref":"#/$defs/a","$defs":{"a":{"type":"object","properties":{"x":{"type":"string"}}}}}""")]
     [TestCase("""{"anyOf":[{"type":"object"},{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
     [TestCase("""{"allOf":[{"type":"object","properties":{"x":{"type":"string"}}}]}""")]
