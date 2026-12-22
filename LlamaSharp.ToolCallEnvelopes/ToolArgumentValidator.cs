@@ -23,7 +23,7 @@ internal sealed class ToolArgumentValidator
     // Kept so that branches which refer to each other are not tried again and
     // again. Null while the answer is being worked out.
     private readonly Dictionary<(string Reference, int Place), bool?> _references = new();
-    private readonly Dictionary<string, Regex?> _patterns = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LlamaSharpPatternMatcher?> _patterns = new(StringComparer.Ordinal);
     private int _failedAt = -1;
 
     private ToolArgumentValidator(JsonElement root) =>
@@ -252,9 +252,13 @@ internal sealed class ToolArgumentValidator
             && pattern.ValueKind == JsonValueKind.String
             && pattern.GetString() is { Length: > 0 } source)
         {
-            if (!_patterns.TryGetValue(source, out var regex))
-                _patterns.Add(source, regex = LlamaSharpRegexToGrammar.TryBuildRegex(source));
-            return regex is not null && regex.IsMatch(text);
+            if (!_patterns.TryGetValue(source, out var matcher))
+            {
+                LlamaSharpRegexToGrammar.TryConvert(source, out _, out _, out matcher);
+                _patterns.Add(source, matcher);
+            }
+
+            return matcher is not null && matcher.IsMatch(text);
         }
 
         var length = 0;

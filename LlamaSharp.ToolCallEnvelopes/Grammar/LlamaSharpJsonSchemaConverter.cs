@@ -1020,14 +1020,8 @@ public static class LlamaSharpJsonSchemaConverter
                 patternEl.ValueKind == JsonValueKind.String &&
                 patternEl.GetString() is { Length: > 0 } pattern)
             {
-                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody, out var repeated))
-                {
-                    // A pattern that a call cannot be checked against is not
-                    // enforced.
-                    if (LlamaSharpRegexToGrammar.TryBuildRegex(pattern) is null)
-                        TrackUnsupported($"{pointer}/pattern");
+                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody, out var repeated, out _))
                     return EmitNamedRule(hint + "-pat", patternBody, repeated, pointer);
-                }
                 TrackUnsupported($"{pointer}/pattern");
             }
 

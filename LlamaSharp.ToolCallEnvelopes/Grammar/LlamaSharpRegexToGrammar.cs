@@ -40,11 +40,17 @@ public static class LlamaSharpRegexToGrammar
     /// </summary>
     /// <returns><c>true</c> on success; otherwise <c>false</c>.</returns>
     public static bool TryConvert(string pattern, out string grammarBody) =>
-        TryConvert(pattern, out grammarBody, out _);
+        TryConvert(pattern, out grammarBody, out _, out _);
 
-    // Also gives the upper bounds of the pattern's repetitions, added up.
-    internal static bool TryConvert(string pattern, out string grammarBody, out long repetitions)
+    // Also gives the upper bounds of the pattern's repetitions, added up, and
+    // what a call's argument is checked with.
+    internal static bool TryConvert(
+        string pattern,
+        out string grammarBody,
+        out long repetitions,
+        out LlamaSharpPatternMatcher? matcher)
     {
+        matcher = null;
         grammarBody = string.Empty;
         repetitions = 0;
         if (string.IsNullOrEmpty(pattern))
@@ -70,8 +76,9 @@ public static class LlamaSharpRegexToGrammar
         try
         {
             var parser = new Parser(span);
-            var body = parser.ParseAlternation();
+            var body = parser.ParseAlternation(out var whole);
             if (!parser.AtEnd) return false;
+            matcher = whole;
             grammarBody = "\"\\\"\" " + body + " \"\\\"\"";
             repetitions = parser.Repetitions;
             return true;
@@ -80,86 +87,6 @@ public static class LlamaSharpRegexToGrammar
         {
             return false;
         }
-    }
-
-    // The grammar's "any character" and what its negated classes leave out,
-    // in .NET terms. .NET counts UTF-16 units and the grammar code points, so
-    // a surrogate pair is matched as one character.
-    private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
-    private const string Excluded = @"\x00-\x1F""\\\uD800-\uDFFF";
-
-    // A .NET expression for the strings the converted grammar writes, for a
-    // pattern that TryConvert accepts. Null when .NET cannot build it.
-    internal static Regex? TryBuildRegex(string pattern)
-    {
-        var span = pattern;
-        if (span.StartsWith('^')) span = span[1..];
-        if (span.EndsWith('$')) span = span[..^1];
-
-        var expression = new StringBuilder(@"\A(?:");
-        for (var i = 0; i < span.Length; i++)
-        {
-            var c = span[i];
-            if (c == '\\' && i + 1 < span.Length)
-            {
-                expression.Append(c).Append(span[++i]);
-            }
-            else if (c == '.')
-            {
-                expression.Append("(?:[^").Append(Excluded).Append("]|").Append(SurrogatePair).Append(')');
-            }
-            else if (c == '[')
-            {
-                var start = i + 1;
-                var negated = start < span.Length && span[start] == '^';
-                if (negated) start++;
-                var end = start;
-                while (end < span.Length && span[end] != ']')
-                    end += span[end] == '\\' ? 2 : 1;
-                if (end >= span.Length)
-                    return null;
-
-                if (negated)
-                {
-                    expression.Append("(?:[^").Append(Excluded)
-                        .Append(EscapeOuterDashes(span[start..end]))
-                        .Append("]|").Append(SurrogatePair).Append(')');
-                }
-                else
-                {
-                    expression.Append(span, i, end - i + 1);
-                }
-
-                i = end;
-            }
-            else
-            {
-                expression.Append(c);
-            }
-        }
-
-        expression.Append(@")\z");
-        try
-        {
-            return new Regex(
-                expression.ToString(),
-                RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
-        {
-            return null;
-        }
-    }
-
-    // A dash at either end is a literal, and must stay one among the
-    // characters put around it.
-    private static string EscapeOuterDashes(string body)
-    {
-        if (body.StartsWith('-'))
-            body = "\\" + body;
-        if (body.EndsWith('-') && !body.EndsWith("\\-", StringComparison.Ordinal))
-            body = body[..^1] + "\\-";
-        return body;
     }
 
     private sealed class ConversionFailed : Exception { }
@@ -180,50 +107,57 @@ public static class LlamaSharpRegexToGrammar
 
         public long Repetitions { get; private set; }
 
-        public string ParseAlternation()
+        public string ParseAlternation(out LlamaSharpPatternMatcher matcher)
         {
-            var branches = new List<string> { ParseConcatenation() };
+            var branches = new List<string> { ParseConcatenation(out var first) };
+            var matchers = new List<LlamaSharpPatternMatcher> { first };
             while (!AtEnd && _src[_pos] == '|')
             {
                 _pos++;
-                branches.Add(ParseConcatenation());
+                branches.Add(ParseConcatenation(out var next));
+                matchers.Add(next);
             }
+            matcher = matchers.Count == 1 ? first : new LlamaSharpPatternMatcher.Choice([.. matchers]);
             return branches.Count == 1 ? branches[0] : "( " + string.Join(" | ", branches) + " )";
         }
 
-        private string ParseConcatenation()
+        private string ParseConcatenation(out LlamaSharpPatternMatcher matcher)
         {
             var sb = new StringBuilder();
+            var parts = new List<LlamaSharpPatternMatcher>();
             while (!AtEnd)
             {
                 var c = _src[_pos];
                 if (c == '|' || c == ')') break;
-                var atom = ParseAtom();
-                var quantified = ParseQuantifier(atom);
+                var atom = ParseAtom(out var part);
+                var quantified = ParseQuantifier(atom, ref part);
+                parts.Add(part);
                 if (sb.Length > 0) sb.Append(' ');
                 sb.Append(quantified);
             }
+            matcher = parts.Count == 1 ? parts[0] : new LlamaSharpPatternMatcher.Sequence([.. parts]);
             return sb.Length == 0 ? "\"\"" : sb.ToString();
         }
 
-        private string ParseQuantifier(string atom)
+        private string ParseQuantifier(string atom, ref LlamaSharpPatternMatcher matcher)
         {
             if (AtEnd) return atom;
             var c = _src[_pos];
             switch (c)
             {
-                case '?': _pos++; return atom + "?";
-                case '*': _pos++; return atom + "*";
-                case '+': _pos++; return atom + "+";
+                case '?': _pos++; matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, 1); return atom + "?";
+                case '*': _pos++; matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, null); return atom + "*";
+                case '+': _pos++; matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 1, null); return atom + "+";
                 case '{':
                     _pos++;
                     var numsStart = _pos;
                     while (!AtEnd && _src[_pos] != '}') _pos++;
                     if (AtEnd) throw new ConversionFailed();
                     var inside = _src.Slice(numsStart, _pos - numsStart);
-                    if (!TryParseQuantifier(inside, out var quantifier, out var upper))
+                    if (!TryParseQuantifier(inside, out var quantifier, out var lower, out var upper, out var open))
                         throw new ConversionFailed();
                     Repetitions += upper;
+                    matcher = new LlamaSharpPatternMatcher.Repeat(matcher, lower, open ? null : upper);
                     _pos++; // consume '}'
                     return atom + quantifier;
                 default:
@@ -231,21 +165,28 @@ public static class LlamaSharpRegexToGrammar
             }
         }
 
-        private string ParseAtom()
+        private static LlamaSharpPatternMatcher One(char expected) =>
+            new LlamaSharpPatternMatcher.Character(value => value == expected);
+
+        // What no character of a JSON string can be without an escape.
+        private static bool IsPlain(int value) => value >= 0x20 && value != '"' && value != '\\';
+
+        private string ParseAtom(out LlamaSharpPatternMatcher matcher)
         {
             if (AtEnd) throw new ConversionFailed();
             var c = _src[_pos];
             switch (c)
             {
                 case '(':
-                    return ParseGroup();
+                    return ParseGroup(out matcher);
                 case '[':
-                    return ParseCharClass();
+                    return ParseCharClass(out matcher);
                 case '.':
                     _pos++;
+                    matcher = new LlamaSharpPatternMatcher.Character(IsPlain);
                     return "[^\"\\\\\\x00-\\x1F]";
                 case '\\':
-                    return ParseEscape();
+                    return ParseEscape(out matcher);
                 case '$' or '^':
                     // Mid-expression anchors — unsupported.
                     throw new ConversionFailed();
@@ -253,11 +194,12 @@ public static class LlamaSharpRegexToGrammar
                     if (!IsSafeLiteral(c))
                         throw new ConversionFailed();
                     _pos++;
+                    matcher = One(c);
                     return "\"" + EscapeLiteral(c) + "\"";
             }
         }
 
-        private string ParseGroup()
+        private string ParseGroup(out LlamaSharpPatternMatcher matcher)
         {
             // Groups nest by recursion, and a stack overflow cannot be caught.
             if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -271,13 +213,13 @@ public static class LlamaSharpRegexToGrammar
                     throw new ConversionFailed();
                 _pos += 2;
             }
-            var inner = ParseAlternation();
+            var inner = ParseAlternation(out matcher);
             if (AtEnd || _src[_pos] != ')') throw new ConversionFailed();
             _pos++;
             return "( " + inner + " )";
         }
 
-        private string ParseCharClass()
+        private string ParseCharClass(out LlamaSharpPatternMatcher matcher)
         {
             _pos++; // consume '['
             var negated = !AtEnd && _src[_pos] == '^';
@@ -295,6 +237,10 @@ public static class LlamaSharpRegexToGrammar
                 sb.Append(@"\x00-\x1F");
             }
 
+            // The listed characters. A dash written bare can make a range; as
+            // in .NET, an escaped one does not start a range.
+            var items = new List<(char Value, bool Bare)>();
+
             while (!AtEnd && _src[_pos] != ']')
             {
                 var c = _src[_pos];
@@ -305,32 +251,66 @@ public static class LlamaSharpRegexToGrammar
                     if (!IsSafeEscapeInClass(esc)) throw new ConversionFailed();
                     sb.Append('\\');
                     sb.Append(esc);
+                    items.Add((esc, esc != '-'));
                     _pos += 2;
                     continue;
                 }
                 if (!IsSafeClassChar(c)) throw new ConversionFailed();
                 sb.Append(c);
+                items.Add((c, true));
                 _pos++;
             }
             if (AtEnd) throw new ConversionFailed();
             _pos++; // consume ']'
             sb.Append(']');
+
+            // A bare dash between two characters makes a range.
+            var ranges = new List<(char Low, char High)>();
+            for (var i = 0; i < items.Count; i++)
+            {
+                var startsRange = i + 2 < items.Count
+                    && items[i + 1] == ('-', true)
+                    && (items[i].Value != '-' || items[i].Bare);
+                if (startsRange)
+                {
+                    ranges.Add((items[i].Value, items[i + 2].Value));
+                    i += 2;
+                }
+                else
+                {
+                    ranges.Add((items[i].Value, items[i].Value));
+                }
+            }
+
+            var listed = ranges.ToArray();
+            matcher = new LlamaSharpPatternMatcher.Character(value =>
+            {
+                var found = false;
+                foreach (var (low, high) in listed)
+                    found |= value >= low && value <= high;
+                return negated ? !found && IsPlain(value) : found;
+            });
             return sb.ToString();
         }
 
         private static bool TryParseQuantifier(
             ReadOnlySpan<char> source,
             out string quantifier,
-            out int upper)
+            out int lower,
+            out int upper,
+            out bool open)
         {
             quantifier = string.Empty;
+            lower = 0;
             upper = 0;
+            open = false;
             var comma = source.IndexOf(',');
             if (comma < 0)
             {
                 if (!TryParseBound(source, out var exact))
                     return false;
 
+                lower = exact;
                 upper = exact;
                 quantifier = $"{{{exact.ToString(CultureInfo.InvariantCulture)}}}";
                 return true;
@@ -345,7 +325,9 @@ public static class LlamaSharpRegexToGrammar
             var maximumSource = source[(comma + 1)..];
             if (maximumSource.IsEmpty)
             {
+                lower = minimum;
                 upper = minimum;
+                open = true;
                 quantifier = $"{{{minimum.ToString(CultureInfo.InvariantCulture)},}}";
                 return true;
             }
@@ -356,6 +338,7 @@ public static class LlamaSharpRegexToGrammar
                 return false;
             }
 
+            lower = minimum;
             upper = maximum;
             quantifier = $"{{{minimum.ToString(CultureInfo.InvariantCulture)},{maximum.ToString(CultureInfo.InvariantCulture)}}}";
             return true;
@@ -381,7 +364,7 @@ public static class LlamaSharpRegexToGrammar
                 && value <= MaxQuantifierBound;
         }
 
-        private string ParseEscape()
+        private string ParseEscape(out LlamaSharpPatternMatcher matcher)
         {
             _pos++; // consume backslash
             if (AtEnd) throw new ConversionFailed();
@@ -390,6 +373,7 @@ public static class LlamaSharpRegexToGrammar
             // Only allow escapes to literal metacharacters. No \d\w\s
             // shorthands — grammar has no Unicode category machinery.
             if (!IsEscapableMeta(c)) throw new ConversionFailed();
+            matcher = One(c);
             return "\"" + EscapeLiteral(c) + "\"";
         }
 
