@@ -92,7 +92,9 @@ internal static class PackageCheck
             }
 
             var nuspec = XDocument.Parse(ReadZipText(main, mainName, $"{PackageId}.nuspec"));
-            var metadata = nuspec.Root!.Elements().First(e => e.Name.LocalName == "metadata");
+            var nuspecRoot = nuspec.Root
+                ?? throw new CheckFailedException($"The nuspec of '{mainName}' has no root element.");
+            var metadata = nuspecRoot.Elements().First(e => e.Name.LocalName == "metadata");
             XElement? Child(XElement? parent, string name) =>
                 parent?.Elements().FirstOrDefault(e => e.Name.LocalName == name);
             string Text(XElement? element) => element?.Value ?? string.Empty;
@@ -167,7 +169,8 @@ internal static class PackageCheck
             if (Regex.IsMatch(readme, @"(?i)\blegacy\b"))
             {
                 throw new CheckFailedException(
-                    "Packaged README contains a historical mode label. Keep the 0.2.0 documentation " +
+                    "Packaged README contains a historical mode label. Keep the " +
+                    $"{expectedVersion} documentation " +
                     "descriptive and current.");
             }
         }

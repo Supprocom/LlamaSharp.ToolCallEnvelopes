@@ -6,6 +6,8 @@ namespace ReleaseChecks;
 
 internal static class CoverageCheck
 {
+    private const double ReleaseGate = 0.90;
+
     private static readonly string[] CoreFiles =
     [
         "ToolEnvelopePlan.cs",
@@ -23,14 +25,8 @@ internal static class CoverageCheck
             ?? throw new CheckFailedException("The test run produced no Cobertura coverage report.");
         reportPath = Path.GetFullPath(reportPath);
 
-        if (!File.Exists(reportPath))
-        {
-            throw new CheckFailedException(
-                $"Coverage report '{reportPath}' does not exist. Run the test suite with XPlat Code " +
-                "Coverage before applying the release coverage gate.");
-        }
-
-        var coverage = XDocument.Load(reportPath).Root!;
+        var coverage = XDocument.Load(reportPath).Root
+            ?? throw new CheckFailedException($"Coverage report '{reportPath}' has no root element.");
         var failures = new List<string>();
 
         void AssertMinimumRate(string name, double actual, double minimum)
@@ -113,15 +109,15 @@ internal static class CoverageCheck
         AssertMinimumRate(
             "Whole-library line",
             double.Parse((string?)coverage.Attribute("line-rate") ?? string.Empty, CultureInfo.InvariantCulture),
-            0.90);
+            ReleaseGate);
         AssertMinimumRate(
             "Whole-library branch",
             double.Parse((string?)coverage.Attribute("branch-rate") ?? string.Empty, CultureInfo.InvariantCulture),
-            0.90);
+            ReleaseGate);
 
         foreach (var file in CoreFiles)
         {
-            AssertMinimumRate($"{file} branch", FileBranchRate(file), 0.90);
+            AssertMinimumRate($"{file} branch", FileBranchRate(file), ReleaseGate);
         }
 
         if (failures.Count > 0)

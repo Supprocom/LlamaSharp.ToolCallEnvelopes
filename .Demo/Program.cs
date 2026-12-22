@@ -199,10 +199,11 @@ internal static class Program
     {
         if (call.Arguments.ValueKind == JsonValueKind.Object
             && call.Arguments.TryGetProperty(fieldName, out var value)
-            && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { } text)
+            && value.ValueKind == JsonValueKind.String)
         {
-            return text;
+            return value.GetString()
+                ?? throw new UnreachableException(
+                    "JsonElement.GetString returns text for a JSON string.");
         }
 
         var observed = call.Arguments.ValueKind != JsonValueKind.Object
@@ -270,9 +271,6 @@ internal static class Program
 
         Console.WriteLine($"Downloading {ModelFileName}...");
         var temporaryPath = modelPath + ".download";
-        Directory.CreateDirectory(AppContext.BaseDirectory);
-        if (File.Exists(temporaryPath))
-            File.Delete(temporaryPath);
 
         using var http = new HttpClient
         {

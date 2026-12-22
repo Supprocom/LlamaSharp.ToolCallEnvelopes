@@ -8,7 +8,6 @@ namespace ReleaseChecks;
 internal static partial class ConsumerCheck
 {
     private const string PackageId = "Supprocom.LlamaSharp.ToolCallEnvelopes";
-    private const string AssemblyName = "LlamaSharp.ToolCallEnvelopes";
     private static readonly string ExpectedVersion = RepositoryPaths.ReadPackageVersion();
     private const string WorkingDirectory = "artifacts/package-consumer";
     private const string NativeWorkingDirectory = "artifacts/package-native";
@@ -52,14 +51,6 @@ internal static partial class ConsumerCheck
 
         // The repository treats warnings as errors, so the same codes can arrive as errors.
         var findings = log.Where(line => TrimOrAotFinding().IsMatch(line)).Distinct().ToList();
-        var ours = findings.Where(NamesOurAssembly).ToList();
-        if (ours.Count > 0)
-        {
-            throw new CheckFailedException(
-                "The native publish reported trim or AOT findings that name the package's assembly:"
-                + Environment.NewLine + string.Join(Environment.NewLine, ours));
-        }
-
         if (findings.Count > 0)
         {
             throw new CheckFailedException(
@@ -81,15 +72,6 @@ internal static partial class ConsumerCheck
         RequireSingleOkLine(exitCode, output, "The native consumer");
 
         Console.WriteLine("Native package consumer validation passed.");
-    }
-
-    private static bool NamesOurAssembly(string line)
-    {
-        // Only the message counts: build paths may contain the repository's name.
-        var message = line[TrimOrAotFinding().Match(line).Index..];
-        var project = message.LastIndexOf(" [", StringComparison.Ordinal);
-        return (project < 0 ? message : message[..project])
-            .Contains(AssemblyName, StringComparison.Ordinal);
     }
 
     private static void RequireSingleOkLine(int exitCode, List<string> output, string consumer)
@@ -115,17 +97,6 @@ internal static partial class ConsumerCheck
         var repositoryRoot = RepositoryPaths.Root();
         var template = Path.Combine(repositoryRoot, "eng", "package-consumer");
         var workingPath = Path.GetFullPath(Path.Combine(repositoryRoot, workingDirectory));
-        var artifactsRoot = Path.GetFullPath(Path.Combine(repositoryRoot, "artifacts"));
-        var artifactsPrefix = artifactsRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
-        if (!workingPath.StartsWith(artifactsPrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new CheckFailedException(
-                $"Working directory '{workingPath}' is outside the repository artifacts directory " +
-                $"'{artifactsRoot}'. Choose an artifacts child path so the isolated cleanup cannot remove " +
-                "source or user files.");
-        }
-
         var sourcePath = Path.GetFullPath(packageDirectory);
         if (!Directory.Exists(sourcePath))
         {
@@ -187,7 +158,8 @@ internal static partial class ConsumerCheck
             info.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(info)!;
+        using var process = Process.Start(info)
+            ?? throw new CheckFailedException($"The program '{program}' could not be started.");
         if (capturedOutput is not null)
         {
             string? line;
