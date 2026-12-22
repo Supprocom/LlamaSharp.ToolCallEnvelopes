@@ -38,6 +38,7 @@ public sealed record LlamaSharpToolRunOptions
     /// <summary>
     /// The most tool calls one reply may hold. A reply with more is refused and
     /// none of its calls is carried out. Null, the default, sets no limit.
+    /// Set it when a model may read text from others.
     /// </summary>
     public int? MaxToolCallsPerTurn { get; init; }
 

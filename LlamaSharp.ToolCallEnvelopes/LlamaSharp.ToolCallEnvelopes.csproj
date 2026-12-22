@@ -12,7 +12,19 @@
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
-    <PackageReleaseNotes>Fixes inferred grammar compatibility with declared mode/text/calls prompts without requiring caller changes.</PackageReleaseNotes>
+    <PackageReleaseNotes>Security update. Please update if you use 0.1.x.
+- Every tool call is checked before any call of the reply runs: a known tool, allowed in this turn, only one call where only one is allowed, and in strict mode arguments that match the schema. Before, the runner relied on the grammar alone.
+- Strict mode refuses a tool definition when it can't enforce one of its rules, and names the rule. Before, some rules were dropped without a word, for example a minimum of 0.5, maxLength beside format, or rules beside anyOf. If a definition is refused after the update, change the rule or switch strict mode off for it and check the arguments yourself.
+- A reply that repeats an argument or a call id is refused.
+- Broken characters in a reply, very deep schemas and very deep patterns give an error instead of an exception that ends the app.
+- A repetition too large for llama.cpp, for example a maxItems of 5,000, never reaches it. In strict mode the tool definition is refused. Before, it could end the app.
+- The list of rules that can't be enforced stops at about the length of the schema and says so. Before, a schema with one very long name could make it fill the memory.
+- New option SpecialTokens on LlamaSharpToolRunOptions and ToolPromptOptions: pass the special tokens of your model, and text from tools can no longer contain them in the prompt, for example [INST]. Without the option, such text still gets through.
+- A reply that never ends is stopped after 1,048,576 characters. MaxOutputCharacters changes that.
+- New option MaxToolCallsPerTurn limits the calls in one reply. There is no limit unless you set one, so set it if your model reads text from others.
+
+This version is licensed under AGPL-3.0-or-later, like 0.1.7.
+Security support until July 2031</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
