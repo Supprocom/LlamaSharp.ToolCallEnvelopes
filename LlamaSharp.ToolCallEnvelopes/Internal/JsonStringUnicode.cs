@@ -20,13 +20,17 @@ internal static class JsonStringUnicode
         ?? throw new UnreachableException("JsonElement.GetString returns text for a JSON string.");
 
     // JsonProperty.Name throws on an unpaired escaped surrogate, so this reads the raw name.
-    internal static bool TryValidateName(JsonProperty property, [NotNullWhen(false)] out string? problem) =>
+    internal static bool TryValidateName(
+        JsonProperty property,
+        [NotNullWhen(false)] out string? problem) =>
         TryValidateContent(
             Encoding.UTF8.GetString(JsonMarshal.GetRawUtf8PropertyName(property)),
             out problem);
 
     // JsonDocument.Parse throws ArgumentException on an unpaired raw surrogate.
-    internal static bool TryValidateResponse(string response, [NotNullWhen(false)] out string? problem)
+    internal static bool TryValidateResponse(
+        string response,
+        [NotNullWhen(false)] out string? problem)
     {
         var index = IndexOfUnpairedSurrogate(response);
         if (index < 0)
@@ -35,8 +39,9 @@ internal static class JsonStringUnicode
             return true;
         }
 
-        problem = $"The response contains unpaired raw surrogate U+{(int)response[index]:X4} at index "
-                  + $"{index}, so it is not valid Unicode text.";
+        problem =
+            $"The response contains unpaired raw surrogate U+{(int)response[index]:X4} at index "
+            + $"{index}, so it is not valid Unicode text.";
         return false;
     }
 
@@ -79,7 +84,9 @@ internal static class JsonStringUnicode
     }
 
     // The content of one JSON string token, without its quotes.
-    private static bool TryValidateContent(ReadOnlySpan<char> raw, [NotNullWhen(false)] out string? problem)
+    private static bool TryValidateContent(
+        ReadOnlySpan<char> raw,
+        [NotNullWhen(false)] out string? problem)
     {
         for (var index = 0; index < raw.Length; index++)
         {
