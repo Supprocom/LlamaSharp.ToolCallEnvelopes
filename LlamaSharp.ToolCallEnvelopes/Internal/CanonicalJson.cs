@@ -153,13 +153,8 @@ internal static class CanonicalJson
     private static void WriteLimits(Utf8JsonWriter writer, ToolEnvelopeLimits limits)
     {
         writer.WriteStartObject("limits");
-        foreach (var property in typeof(ToolEnvelopeLimits)
-                     .GetProperties()
-                     .Where(property => property.PropertyType == typeof(int))
-                     .OrderBy(property => property.Name, StringComparer.Ordinal))
-        {
-            writer.WriteNumber(property.Name, (int)property.GetValue(limits)!);
-        }
+        foreach (var (name, value) in limits.NamedValues())
+            writer.WriteNumber(name, value);
 
         writer.WriteEndObject();
     }

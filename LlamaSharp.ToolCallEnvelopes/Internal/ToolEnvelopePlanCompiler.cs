@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -197,16 +196,14 @@ internal static class ToolEnvelopePlanCompiler
             return;
         }
 
-        foreach (var property in typeof(ToolEnvelopeLimits).GetProperties(
-                     BindingFlags.Public | BindingFlags.Instance))
+        foreach (var (name, value) in options.Limits.NamedValues())
         {
-            if (property.PropertyType == typeof(int)
-                && (int)property.GetValue(options.Limits)! <= 0)
+            if (value <= 0)
             {
                 diagnostics.Add(new ToolEnvelopePlanDiagnostic(
                     ToolEnvelopePlanDiagnosticCode.InvalidLimit,
-                    $"ToolEnvelopeLimits.{property.Name} must be greater than zero; the configured "
-                    + $"value is {property.GetValue(options.Limits)}.",
+                    $"ToolEnvelopeLimits.{name} must be greater than zero; the configured "
+                    + $"value is {value}.",
                     string.Empty));
             }
         }

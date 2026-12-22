@@ -44,6 +44,29 @@ public sealed record ToolEnvelopeLimits
     public int MaxToolResultCharacters { get; init; } = 32_768;
     /// <summary>Maximum escaped UTF-16 characters retained in a diagnostic payload preview.</summary>
     public int MaxDiagnosticPreviewCharacters { get; init; } = 512;
+
+    // Every int limit, by name in ordinal order: the catalog fingerprint is written in it.
+    internal (string Name, int Value)[] NamedValues() =>
+    [
+        (nameof(MaxCatalogPromptCharacters), MaxCatalogPromptCharacters),
+        (nameof(MaxDiagnosticPreviewCharacters), MaxDiagnosticPreviewCharacters),
+        (nameof(MaxEnumTextCharacters), MaxEnumTextCharacters),
+        (nameof(MaxEnumValues), MaxEnumValues),
+        (nameof(MaxEnvelopeCharacters), MaxEnvelopeCharacters),
+        (nameof(MaxFinalTextCharacters), MaxFinalTextCharacters),
+        (nameof(MaxGeneratedArrayItems), MaxGeneratedArrayItems),
+        (nameof(MaxGeneratedNumberCharacters), MaxGeneratedNumberCharacters),
+        (nameof(MaxGeneratedStringCharacters), MaxGeneratedStringCharacters),
+        (nameof(MaxParameterDescriptionCharacters), MaxParameterDescriptionCharacters),
+        (nameof(MaxPropertiesPerObject), MaxPropertiesPerObject),
+        (nameof(MaxRefusalCharacters), MaxRefusalCharacters),
+        (nameof(MaxSchemaDepth), MaxSchemaDepth),
+        (nameof(MaxSchemaRules), MaxSchemaRules),
+        (nameof(MaxToolDescriptionCharacters), MaxToolDescriptionCharacters),
+        (nameof(MaxToolResultCharacters), MaxToolResultCharacters),
+        (nameof(MaxToolSchemaCharacters), MaxToolSchemaCharacters),
+        (nameof(MaxTools), MaxTools),
+    ];
 }
 
 /// <summary>Options that remain stable for the lifetime of a compiled plan.</summary>
