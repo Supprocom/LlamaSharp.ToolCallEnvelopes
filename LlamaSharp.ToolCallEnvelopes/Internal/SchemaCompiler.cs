@@ -54,8 +54,15 @@ internal sealed class SchemaCompiler
             : new CompiledTool(Tool, root, _nextNodeId, _maximumDepth);
     }
 
+    private SchemaNode? CompileNodeOnFreshStack(JsonElement schema, string pointer, int depth) =>
+        StackGuard.RunOnFreshStack(() => CompileNode(schema, pointer, depth));
+
     private SchemaNode? CompileNode(JsonElement schema, string pointer, int depth)
     {
+        // Every schema recursion passes here, including nested $defs, which restart the depth.
+        if (!StackGuard.HasRoom)
+            return CompileNodeOnFreshStack(schema, pointer, depth);
+
         if (_compiledByPointer.TryGetValue(pointer, out var existing))
         {
             var deepestUse = depth + existing.InstanceDepth - 1;

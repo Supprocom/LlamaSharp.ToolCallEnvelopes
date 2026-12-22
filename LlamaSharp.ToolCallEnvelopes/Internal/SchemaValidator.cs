@@ -12,6 +12,9 @@ internal static class SchemaValidator
         ToolEnvelopeLimits limits,
         out SchemaViolation? violation)
     {
+        if (!StackGuard.HasRoom)
+            return TryValidateOnFreshStack(schema, value, pointer, limits, out violation);
+
         if (!KindMatches(schema.Kind, value))
         {
             violation = new SchemaViolation(
@@ -73,6 +76,18 @@ internal static class SchemaValidator
         bool Matches(JsonElement candidate) => isNumber
             ? SchemaKeywordReader.TryReadNumber(candidate, out var literal) && literal == number
             : ValuesEqual(value, candidate);
+    }
+
+    private static bool TryValidateOnFreshStack(
+        SchemaNode schema,
+        JsonElement value,
+        string pointer,
+        ToolEnvelopeLimits limits,
+        out SchemaViolation? violation)
+    {
+        (var valid, violation) = StackGuard.RunOnFreshStack(() =>
+            (TryValidate(schema, value, pointer, limits, out var found), found));
+        return valid;
     }
 
     internal static bool ValuesEqual(JsonElement left, JsonElement right)

@@ -77,12 +77,25 @@ internal static class SemanticPromptBuilder
         return output.ToString();
     }
 
+    private static void AppendPropertiesOnFreshStack(
+        StringBuilder output,
+        SchemaNode node,
+        string path,
+        bool ancestorsRequired) =>
+        StackGuard.RunOnFreshStack(() => AppendProperties(output, node, path, ancestorsRequired));
+
     private static void AppendProperties(
         StringBuilder output,
         SchemaNode node,
         string path,
         bool ancestorsRequired)
     {
+        if (!StackGuard.HasRoom)
+        {
+            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired);
+            return;
+        }
+
         if (node.Kind != SchemaKind.Object)
             return;
 
