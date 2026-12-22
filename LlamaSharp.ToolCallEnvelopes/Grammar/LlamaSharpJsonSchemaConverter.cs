@@ -600,8 +600,10 @@ public static class LlamaSharpJsonSchemaConverter
                 if (fragment is not null)
                 {
                     foreach (var (helperHint, helperBody) in fragment.Helpers)
-                        EmitNamedRule(helperHint, helperBody);
-                    return EmitNamedRule(hint + "-" + Sanitize(fmtName), fragment.TopBody);
+                        EmitHelperRule(_prefix + helperHint, PrefixHelpers(helperBody, fragment));
+                    return EmitNamedRule(
+                        hint + "-" + Sanitize(fmtName),
+                        PrefixHelpers(fragment.TopBody, fragment));
                 }
                 TrackUnsupported($"{pointer}/format ({fmtName})");
             }
@@ -852,6 +854,28 @@ public static class LlamaSharpJsonSchemaConverter
                 throw new ConversionAbortedException();
             }
             return name;
+        }
+
+        // Helpers refer to each other by name, so each one is written under
+        // exactly that name and is never swapped for a rule with the same body.
+        private void EmitHelperRule(string name, string body)
+        {
+            if (!_reservedNames.Add(name)) return;
+
+            _rules.Add((name, body));
+            _nameByContentHash.TryAdd(HashBody(body), name);
+            if (_rules.Count >= MaxRulesPerConversion)
+            {
+                _ruleCountExceeded = true;
+                throw new ConversionAbortedException();
+            }
+        }
+
+        private string PrefixHelpers(string body, LlamaSharpStringFormatGrammars.Fragment fragment)
+        {
+            foreach (var (helperHint, _) in fragment.Helpers)
+                body = body.Replace(helperHint, _prefix + helperHint, StringComparison.Ordinal);
+            return body;
         }
 
         private void AddOrAliasRule(string name, string targetRuleName)
