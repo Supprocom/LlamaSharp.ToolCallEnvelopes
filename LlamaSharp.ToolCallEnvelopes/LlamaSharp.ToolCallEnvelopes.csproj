@@ -26,6 +26,7 @@
 - The prompt is the same on Windows and Linux.
 - The message of a refused catalog lists every problem, not only the first eight. For a schema whose problem locations are longer than MaxToolSchemaCharacters, it lists the first ones and says there are more.
 - When reading and closing a model stream both fail, the message names both.
+- When you cancel a run and a tool or observer answers with another exception, the run ends with OperationCanceledException, as documented, and holds that exception. Before, it returned a failure.
 
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 Security support until December 2031</PackageReleaseNotes>
