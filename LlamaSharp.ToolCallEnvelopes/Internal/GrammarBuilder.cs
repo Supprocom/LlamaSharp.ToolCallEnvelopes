@@ -309,7 +309,7 @@ internal static class GrammarBuilder
 
         private string BuildArray(int toolIndex, SchemaNode schema)
         {
-            var itemRule = EnsureSchemaRule(toolIndex, schema.Items!);
+            var itemRule = EnsureSchemaRule(toolIndex, schema.ItemSchema);
             if (schema.MaximumItems == 0)
                 return $"{Terminal("[")} gap {Terminal("]")}";
 

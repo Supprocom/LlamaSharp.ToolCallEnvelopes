@@ -82,20 +82,19 @@ internal sealed class ManagedToolRun
         ToolEnvelopeTurn firstAttempt)
     {
         var turn = firstAttempt;
-        ToolEnvelopeError? lastError = null;
-        var lastOutput = string.Empty;
+        AttemptResult.Rejected? lastRejection = null;
 
-        for (var attemptIndex = 0; attemptIndex < _options.MaxAttemptsPerTurn; attemptIndex++)
+        for (var attemptIndex = 0; ; attemptIndex++)
         {
             var position = new RunPosition(turnIndex, attemptIndex);
-            if (attemptIndex > 0)
+            if (lastRejection is not null)
             {
                 turn = _plan.CreateRepairTurn(
                     _systemPrompt,
                     _history,
                     _choice,
-                    lastError!,
-                    lastOutput);
+                    lastRejection.Error,
+                    lastRejection.Output);
             }
 
             var attempt = await InferAttemptAsync(turn, position).ConfigureAwait(false);
@@ -105,8 +104,6 @@ internal sealed class ManagedToolRun
                     return new TurnResult.Failed(failed.Result);
 
                 case AttemptResult.Rejected rejected:
-                    lastError = rejected.Error;
-                    lastOutput = rejected.Output;
                     var rejectionObserverFailure = await ObserveAsync(
                         new ToolRunEvent.AttemptRejected(
                             position.TurnIndex,
@@ -114,6 +111,19 @@ internal sealed class ManagedToolRun
                             rejected.Error)).ConfigureAwait(false);
                     if (rejectionObserverFailure is not null)
                         return new TurnResult.Failed(rejectionObserverFailure);
+                    if (attemptIndex + 1 >= _options.MaxAttemptsPerTurn)
+                    {
+                        return new TurnResult.Failed(Fail(
+                            ToolRunFailureCode.InvalidModelOutput,
+                            ToolRunFailureMessages.InvalidModelOutput(
+                                position,
+                                _options.MaxAttemptsPerTurn,
+                                rejected.Error),
+                            position,
+                            envelopeError: rejected.Error));
+                    }
+
+                    lastRejection = rejected;
                     break;
 
                 case AttemptResult.Accepted accepted:
@@ -127,16 +137,6 @@ internal sealed class ManagedToolRun
                         : new TurnResult.Failed(acceptanceObserverFailure);
             }
         }
-
-        var finalPosition = new RunPosition(turnIndex, _options.MaxAttemptsPerTurn - 1);
-        return new TurnResult.Failed(Fail(
-            ToolRunFailureCode.InvalidModelOutput,
-            ToolRunFailureMessages.InvalidModelOutput(
-                finalPosition,
-                _options.MaxAttemptsPerTurn,
-                lastError!),
-            finalPosition,
-            envelopeError: lastError));
     }
 
     private async Task<AttemptResult> InferAttemptAsync(
@@ -258,8 +258,8 @@ internal sealed class ManagedToolRun
             return new AttemptResult.Rejected(earlyError, reader.RawOutput);
 
         return reader.TryComplete(out var outcome, out var error)
-            ? new AttemptResult.Accepted(outcome!)
-            : new AttemptResult.Rejected(error!, reader.RawOutput);
+            ? new AttemptResult.Accepted(outcome)
+            : new AttemptResult.Rejected(error, reader.RawOutput);
     }
 
     private async Task<ToolRunResult.Failed?> DispatchAsync(

@@ -426,7 +426,7 @@ internal sealed class SchemaCompiler
             if (value.ValueKind != JsonValueKind.String)
                 continue;
 
-            var text = value.GetString()!;
+            var text = JsonStringUnicode.Text(value);
             var length = text.EnumerateRunes().Count();
             if (length < minimum || length > declaredMaximum)
                 continue;
@@ -457,7 +457,7 @@ internal sealed class SchemaCompiler
 
         if (constant is { ValueKind: JsonValueKind.String } stringConstant)
         {
-            var text = stringConstant.GetString()!;
+            var text = JsonStringUnicode.Text(stringConstant);
             var length = text.EnumerateRunes().Count();
             if (length < minimum || length > declaredMaximum)
             {

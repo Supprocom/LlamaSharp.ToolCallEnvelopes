@@ -43,7 +43,7 @@ public sealed class ToolEnvelopeTurn
     {
         if (TryParse(output, out var outcome, out var error))
             return outcome;
-        throw new ToolEnvelopeException(error!);
+        throw new ToolEnvelopeException(error);
     }
 
     /// <summary>Attempts to parse and validate one complete model response.</summary>

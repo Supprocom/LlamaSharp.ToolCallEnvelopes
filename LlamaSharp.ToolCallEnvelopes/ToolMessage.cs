@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -21,6 +22,7 @@ public enum ToolMessageRole
 public sealed class ToolMessage
 {
     private static readonly IReadOnlyList<ToolCall> NoCalls = Array.Empty<ToolCall>();
+    private readonly string? _toolResultContent;
 
     private ToolMessage(
         ToolMessageRole role,
@@ -33,7 +35,7 @@ public sealed class ToolMessage
         Content = content;
         Calls = calls ?? NoCalls;
         AnsweredCall = answeredCall;
-        ToolResultContent = toolResultContent;
+        _toolResultContent = toolResultContent;
     }
 
     /// <summary>The chat-template role.</summary>
@@ -48,7 +50,9 @@ public sealed class ToolMessage
     /// <summary>The call answered by a tool-result message.</summary>
     public ToolCall? AnsweredCall { get; }
 
-    internal string? ToolResultContent { get; }
+    internal string ToolResultContent =>
+        _toolResultContent
+        ?? throw new UnreachableException("A message that answers a call keeps the result text.");
 
     /// <summary>Creates one user message.</summary>
     public static ToolMessage User(string text) =>

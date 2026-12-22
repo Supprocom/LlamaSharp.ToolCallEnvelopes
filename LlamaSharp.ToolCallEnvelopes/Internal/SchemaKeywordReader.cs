@@ -276,7 +276,7 @@ internal sealed class SchemaKeywordReader
             return null;
         }
 
-        var value = description.GetString()!;
+        var value = JsonStringUnicode.Text(description);
         if (value.Length > _context.Limits.MaxParameterDescriptionCharacters)
         {
             _context.Add(

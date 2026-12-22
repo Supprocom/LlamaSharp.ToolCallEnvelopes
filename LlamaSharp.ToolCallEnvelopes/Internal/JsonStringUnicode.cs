@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -6,27 +8,36 @@ namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class JsonStringUnicode
 {
-    internal static bool TryValidate(JsonElement value, out string? problem)
+    internal static bool TryValidate(JsonElement value, [NotNullWhen(false)] out string? problem)
     {
         var raw = value.GetRawText();
         return TryValidateContent(raw.AsSpan(1, raw.Length - 2), out problem);
     }
 
+    // For an element that the caller has found to be a JSON string.
+    internal static string Text(JsonElement value) =>
+        value.GetString()
+        ?? throw new UnreachableException("JsonElement.GetString returns text for a JSON string.");
+
     // JsonProperty.Name throws on an unpaired escaped surrogate, so this reads the raw name.
-    internal static bool TryValidateName(JsonProperty property, out string? problem) =>
+    internal static bool TryValidateName(JsonProperty property, [NotNullWhen(false)] out string? problem) =>
         TryValidateContent(
             Encoding.UTF8.GetString(JsonMarshal.GetRawUtf8PropertyName(property)),
             out problem);
 
     // JsonDocument.Parse throws ArgumentException on an unpaired raw surrogate.
-    internal static bool TryValidateResponse(string response, out string? problem)
+    internal static bool TryValidateResponse(string response, [NotNullWhen(false)] out string? problem)
     {
         var index = IndexOfUnpairedSurrogate(response);
-        problem = index < 0
-            ? null
-            : $"The response contains unpaired raw surrogate U+{(int)response[index]:X4} at index "
-              + $"{index}, so it is not valid Unicode text.";
-        return index < 0;
+        if (index < 0)
+        {
+            problem = null;
+            return true;
+        }
+
+        problem = $"The response contains unpaired raw surrogate U+{(int)response[index]:X4} at index "
+                  + $"{index}, so it is not valid Unicode text.";
+        return false;
     }
 
     // The same instance when the text is well formed. Otherwise each unpaired surrogate is
@@ -68,7 +79,7 @@ internal static class JsonStringUnicode
     }
 
     // The content of one JSON string token, without its quotes.
-    private static bool TryValidateContent(ReadOnlySpan<char> raw, out string? problem)
+    private static bool TryValidateContent(ReadOnlySpan<char> raw, [NotNullWhen(false)] out string? problem)
     {
         for (var index = 0; index < raw.Length; index++)
         {

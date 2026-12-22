@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -169,10 +170,11 @@ internal static class ToolEnvelopePlanCompiler
             variants.Add(choice, new CompiledTurnVariant(
                 choice,
                 readOnlySelected,
-                // A selection is never longer than the whole catalog, which fits the limit.
                 SemanticPromptBuilder.BuildCatalog(
                     readOnlySelected,
-                    options.Limits.MaxCatalogPromptCharacters)!,
+                    options.Limits.MaxCatalogPromptCharacters)
+                    ?? throw new UnreachableException(
+                        "A selection is never longer than the whole catalog, which fits the limit."),
                 SemanticPromptBuilder.BuildOutputContract(choice, readOnlySelected, options),
                 grammar,
                 cacheKey));

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
 
@@ -42,6 +43,8 @@ internal sealed record SchemaNode
     internal string? Description { get; init; }
     internal IReadOnlyList<SchemaProperty> Properties { get; init; } = [];
     internal SchemaNode? Items { get; init; }
+    internal SchemaNode ItemSchema =>
+        Items ?? throw new UnreachableException("A compiled array schema has an item schema.");
     internal int MinimumItems { get; init; }
     internal int MaximumItems { get; init; }
     internal int MinimumLength { get; init; }

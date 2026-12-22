@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -114,8 +115,8 @@ public sealed class ToolEnvelopePlan
         {
             EnsureUtf8Arguments(arguments);
             if (!TryCreateCall(index, name, arguments, "/arguments", out var call, out var error))
-                throw new ToolEnvelopeException(error!);
-            return call!;
+                throw new ToolEnvelopeException(error);
+            return call;
         }
         catch (ObjectDisposedException exception)
         {
@@ -164,8 +165,8 @@ public sealed class ToolEnvelopePlan
         string name,
         JsonElement arguments,
         string pointer,
-        out ToolCall? call,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolCall? call,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         call = null;
         error = null;
@@ -199,7 +200,7 @@ public sealed class ToolEnvelopePlan
                 out var violation))
         {
             error = Error(
-                violation!.Code,
+                violation.Code,
                 violation.Message,
                 violation.JsonPointer,
                 arguments.GetRawText());
@@ -318,7 +319,7 @@ public sealed class ToolEnvelopePlan
                     answeredCall,
                     nameof(messages),
                     $"tool-result message {messageIndex} call {answeredCall.Index}");
-                if (message.ToolResultContent!.Length > Options.Limits.MaxToolResultCharacters)
+                if (message.ToolResultContent.Length > Options.Limits.MaxToolResultCharacters)
                 {
                     throw new ArgumentException(
                         $"Prompt history tool-result message {messageIndex} contains "
@@ -355,7 +356,7 @@ public sealed class ToolEnvelopePlan
                 out var error))
         {
             throw new ArgumentException(
-                $"Prompt history {historyLocation} is incompatible with this plan. {error!.Message} "
+                $"Prompt history {historyLocation} is incompatible with this plan. {error.Message} "
                 + "Rehydrate persisted calls with this plan's CreateCall method and reject history "
                 + "that no longer matches the current catalog or schema.",
                 parameterName);

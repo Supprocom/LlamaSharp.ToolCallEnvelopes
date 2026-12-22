@@ -47,7 +47,7 @@ internal static class SemanticPromptBuilder
         if (allowsTools)
         {
             var name = choice.Kind == ToolChoiceKind.Named
-                ? choice.ToolName!
+                ? choice.RequiredToolName
                 : tools[0].Definition.Name;
             output.Append("Tool request: {\"tool_calls\":[{\"name\":")
                 .Append(CanonicalJson.SerializeString(name))
@@ -146,7 +146,7 @@ internal static class SemanticPromptBuilder
         bool ancestorsRequired,
         int limit)
     {
-        var item = array.Items!;
+        var item = array.ItemSchema;
         AppendNode(output, "item", itemPath, item, requirement: null);
         if (output.Length > limit)
             return;
