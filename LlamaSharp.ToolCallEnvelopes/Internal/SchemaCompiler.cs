@@ -11,6 +11,7 @@ internal sealed class SchemaCompiler
     private readonly SchemaKeywordReader _keywords;
     private readonly Dictionary<string, SchemaNode> _compiledByPointer = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activePointers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _definitionPointers = new(StringComparer.Ordinal);
     private int _nextNodeId;
     private int _maximumDepth;
 
@@ -175,6 +176,11 @@ internal sealed class SchemaCompiler
     private void CompileDefinitions(JsonElement schema, string pointer)
     {
         if (!schema.TryGetProperty("$defs", out var definitions))
+            return;
+
+        // A node that fails is visited again by every reference to it. Its definitions already
+        // reported what they had to, and compiling them on each visit can double per level.
+        if (!_definitionPointers.Add(pointer))
             return;
 
         var definitionsPointer = JsonPointers.Property(pointer, "$defs");
