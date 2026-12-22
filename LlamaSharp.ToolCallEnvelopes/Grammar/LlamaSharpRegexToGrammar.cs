@@ -31,16 +31,21 @@ namespace LlamaSharp.ToolCallEnvelopes;
 /// </remarks>
 public static class LlamaSharpRegexToGrammar
 {
-    private const int MaxQuantifierBound = 10_000;
+    internal const int MaxQuantifierBound = 10_000;
 
     /// <summary>
     /// Attempts to convert <paramref name="pattern"/> to a GBNF body
     /// matching the same language surrounded by JSON string delimiters.
     /// </summary>
     /// <returns><c>true</c> on success; otherwise <c>false</c>.</returns>
-    public static bool TryConvert(string pattern, out string grammarBody)
+    public static bool TryConvert(string pattern, out string grammarBody) =>
+        TryConvert(pattern, out grammarBody, out _);
+
+    // Also gives the upper bounds of the pattern's repetitions, added up.
+    internal static bool TryConvert(string pattern, out string grammarBody, out long repetitions)
     {
         grammarBody = string.Empty;
+        repetitions = 0;
         if (string.IsNullOrEmpty(pattern))
             return false;
 
@@ -67,6 +72,7 @@ public static class LlamaSharpRegexToGrammar
             var body = parser.ParseAlternation();
             if (!parser.AtEnd) return false;
             grammarBody = "\"\\\"\" " + body + " \"\\\"\"";
+            repetitions = parser.Repetitions;
             return true;
         }
         catch (ConversionFailed)
@@ -86,9 +92,12 @@ public static class LlamaSharpRegexToGrammar
         {
             _src = src.AsSpan();
             _pos = 0;
+            Repetitions = 0;
         }
 
         public bool AtEnd => _pos >= _src.Length;
+
+        public long Repetitions { get; private set; }
 
         public string ParseAlternation()
         {
@@ -131,8 +140,9 @@ public static class LlamaSharpRegexToGrammar
                     while (!AtEnd && _src[_pos] != '}') _pos++;
                     if (AtEnd) throw new ConversionFailed();
                     var inside = _src.Slice(numsStart, _pos - numsStart);
-                    if (!TryParseQuantifier(inside, out var quantifier))
+                    if (!TryParseQuantifier(inside, out var quantifier, out var upper))
                         throw new ConversionFailed();
+                    Repetitions += upper;
                     _pos++; // consume '}'
                     return atom + quantifier;
                 default:
@@ -229,15 +239,18 @@ public static class LlamaSharpRegexToGrammar
 
         private static bool TryParseQuantifier(
             ReadOnlySpan<char> source,
-            out string quantifier)
+            out string quantifier,
+            out int upper)
         {
             quantifier = string.Empty;
+            upper = 0;
             var comma = source.IndexOf(',');
             if (comma < 0)
             {
                 if (!TryParseBound(source, out var exact))
                     return false;
 
+                upper = exact;
                 quantifier = $"{{{exact.ToString(CultureInfo.InvariantCulture)}}}";
                 return true;
             }
@@ -251,6 +264,7 @@ public static class LlamaSharpRegexToGrammar
             var maximumSource = source[(comma + 1)..];
             if (maximumSource.IsEmpty)
             {
+                upper = minimum;
                 quantifier = $"{{{minimum.ToString(CultureInfo.InvariantCulture)},}}";
                 return true;
             }
@@ -261,6 +275,7 @@ public static class LlamaSharpRegexToGrammar
                 return false;
             }
 
+            upper = maximum;
             quantifier = $"{{{minimum.ToString(CultureInfo.InvariantCulture)},{maximum.ToString(CultureInfo.InvariantCulture)}}}";
             return true;
         }

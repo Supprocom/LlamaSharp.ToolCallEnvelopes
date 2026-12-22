@@ -211,6 +211,7 @@ public static class LlamaSharpJsonSchemaConverter
         // The reference whose target is being read for the current value, and
         // the references it reaches for that same value.
         private string? _reference;
+        private long _repetitions;
         private readonly List<(string From, string To)> _sameValueReferences = new();
 
         public SchemaWalker(JsonElement root, string prefix = "")
@@ -566,6 +567,7 @@ public static class LlamaSharpJsonSchemaConverter
             }
 
             string body;
+            long repetitions = 0;
             if (!min.HasValue && !max.HasValue)
             {
                 body =
@@ -588,7 +590,10 @@ public static class LlamaSharpJsonSchemaConverter
                         inner.Append("\"[\" ws \"]\" | \"[\" ws ");
                         inner.Append(itemRule);
                         if (max.HasValue && max.Value > 1)
+                        {
                             inner.Append($" ( ws \",\" ws {itemRule} ){{0,{max.Value - 1}}}");
+                            repetitions = max.Value - 1;
+                        }
                         else if (!max.HasValue)
                             inner.Append($" ( ws \",\" ws {itemRule} )*");
                         inner.Append(" ws \"]\"");
@@ -603,7 +608,10 @@ public static class LlamaSharpJsonSchemaConverter
                         {
                             var extra = max.Value - lo;
                             if (extra > 0)
+                            {
                                 inner.Append($" ( ws \",\" ws {itemRule} ){{0,{extra}}}");
+                                repetitions = extra;
+                            }
                         }
                         else
                         {
@@ -615,7 +623,7 @@ public static class LlamaSharpJsonSchemaConverter
                 }
             }
 
-            return EmitNamedRule(hint + "-arr", body);
+            return EmitNamedRule(hint + "-arr", body, repetitions, pointer);
         }
 
         private string EmitString(JsonElement schema, string pointer, string hint)
@@ -648,8 +656,8 @@ public static class LlamaSharpJsonSchemaConverter
                 patternEl.ValueKind == JsonValueKind.String &&
                 patternEl.GetString() is { Length: > 0 } pattern)
             {
-                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody))
-                    return EmitNamedRule(hint + "-pat", patternBody);
+                if (LlamaSharpRegexToGrammar.TryConvert(pattern, out var patternBody, out var repeated))
+                    return EmitNamedRule(hint + "-pat", patternBody, repeated, pointer);
                 TrackUnsupported($"{pointer}/pattern");
             }
 
@@ -678,7 +686,7 @@ public static class LlamaSharpJsonSchemaConverter
                 ? $"\"\\\"\" char{{{min},{max.Value}}} \"\\\"\""
                 : $"\"\\\"\" char{{{min},}} \"\\\"\"";
 
-            return EmitNamedRule(hint + "-str", body);
+            return EmitNamedRule(hint + "-str", body, max ?? min, pointer);
         }
 
         private string EmitNumber(JsonElement schema, string pointer, string hint, bool integerOnly)
@@ -856,7 +864,10 @@ public static class LlamaSharpJsonSchemaConverter
         private static string BuildAlternation(IEnumerable<string> branches) =>
             string.Join(" | ", branches);
 
-        private string EmitNamedRule(string hint, string body)
+        // llama.cpp turns {0,n} into about n rules, so the repetitions of all
+        // the rules written are limited together, not one at a time.
+        private string EmitNamedRule(
+            string hint, string body, long repetitions = 0, string pointer = "")
         {
             var hash = HashBody(body);
             if (_nameByContentHash.TryGetValue(hash, out var existing))
@@ -865,6 +876,13 @@ public static class LlamaSharpJsonSchemaConverter
             var name = AllocateRuleName(hint);
             _rules.Add((name, body));
             _nameByContentHash[hash] = name;
+
+            _repetitions += repetitions;
+            if (repetitions > 0 && _repetitions > LlamaSharpRegexToGrammar.MaxQuantifierBound)
+            {
+                TrackUnsupported(
+                    $"{pointer} (repetitions add up to more than {LlamaSharpRegexToGrammar.MaxQuantifierBound})");
+            }
 
             if (_rules.Count >= MaxRulesPerConversion)
             {
