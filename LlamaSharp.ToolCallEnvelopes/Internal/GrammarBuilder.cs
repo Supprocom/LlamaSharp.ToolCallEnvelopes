@@ -6,6 +6,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class GrammarBuilder
 {
+    // The shortest negative decimal that the number rules write.
+    internal const string ShortestNegativeDecimal = "-0.0";
+
     internal static string Build(
         ToolChoice choice,
         IReadOnlyList<CompiledTool> tools,
@@ -387,7 +390,7 @@ internal static class GrammarBuilder
             _atMostRules.Add(key, name);
             var largestPower = HighestPowerOfTwo(maximum);
             var below = new List<string>();
-            for (var power = largestPower / 2; power >= 1; power /= 2)
+            for (var power = largestPower / 2; power > 0; power /= 2)
             {
                 below.Add($"( {ExactPower(atom, power, rulePrefix)} )?");
             }
@@ -407,7 +410,7 @@ internal static class GrammarBuilder
                 return string.Empty;
 
             var parts = new List<string>();
-            for (var power = HighestPowerOfTwo(count); power >= 1; power /= 2)
+            for (var power = HighestPowerOfTwo(count); power > 0; power /= 2)
             {
                 if ((count & power) != 0)
                     parts.Add(ExactPower(atom, power, rulePrefix));

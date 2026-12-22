@@ -170,7 +170,7 @@ internal sealed class CanonicalToolProjection
             return true;
         }
 
-        if (character < 0x20)
+        if (JsonStringUnicode.IsControlCharacter(character))
             return false;
         _token.Append(character);
         return true;

@@ -233,7 +233,8 @@ internal static class ToolEnvelopePlanCompiler
             }
         }
 
-        if (options.Limits.MaxGeneratedNumberCharacters is > 0 and < 4)
+        var numberCharacters = options.Limits.MaxGeneratedNumberCharacters;
+        if (numberCharacters > 0 && numberCharacters < GrammarBuilder.ShortestNegativeDecimal.Length)
         {
             diagnostics.Add(new ToolEnvelopePlanDiagnostic(
                 ToolEnvelopePlanDiagnosticCode.InvalidLimit,

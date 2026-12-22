@@ -130,13 +130,13 @@ public sealed class ToolEnvelopeStreamReader
             var character = _raw[_stringIndex++];
             if (_unicodeDigits > 0)
             {
-                if (!TryHex(character, out var value))
+                if (!char.IsAsciiHexDigit(character))
                 {
                     throw RejectMalformedString(
                         "A Unicode escape contains a non-hexadecimal character.");
                 }
 
-                _unicodeValue = (_unicodeValue << 4) | value;
+                _unicodeValue = (_unicodeValue << 4) | Uri.FromHex(character);
                 _unicodeDigits--;
                 if (_unicodeDigits == 0)
                     AppendUnicode(decoded, (char)_unicodeValue);
@@ -157,7 +157,7 @@ public sealed class ToolEnvelopeStreamReader
                     case 'r': AppendUnicode(decoded, '\r'); break;
                     case 't': AppendUnicode(decoded, '\t'); break;
                     case 'u':
-                        _unicodeDigits = 4;
+                        _unicodeDigits = JsonStringUnicode.UnicodeEscapeDigits;
                         _unicodeValue = 0;
                         break;
                     default:
@@ -185,7 +185,7 @@ public sealed class ToolEnvelopeStreamReader
                 break;
             }
 
-            if (character < 0x20)
+            if (JsonStringUnicode.IsControlCharacter(character))
             {
                 throw RejectMalformedString(
                     "A JSON string contains an unescaped control character.");
@@ -371,18 +371,6 @@ public sealed class ToolEnvelopeStreamReader
     {
         while (index < raw.Length && raw[index] is ' ' or '\t' or '\r' or '\n')
             index++;
-    }
-
-    private static bool TryHex(char character, out int value)
-    {
-        value = character switch
-        {
-            >= '0' and <= '9' => character - '0',
-            >= 'a' and <= 'f' => character - 'a' + 10,
-            >= 'A' and <= 'F' => character - 'A' + 10,
-            _ => -1,
-        };
-        return value >= 0;
     }
 
     private enum ProjectionKind

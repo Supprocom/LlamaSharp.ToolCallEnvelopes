@@ -42,7 +42,9 @@ internal sealed class SpecialTokenEscaper
                 {
                     if (inString && text[position] == '\\')
                     {
-                        position += text[position + 1] == 'u' ? 6 : 2;
+                        position += text[position + 1] == 'u'
+                            ? JsonStringUnicode.UnicodeEscapeLength
+                            : 2;
                         continue;
                     }
 
