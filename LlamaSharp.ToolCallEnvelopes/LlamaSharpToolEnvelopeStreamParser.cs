@@ -48,13 +48,14 @@ public sealed class LlamaSharpToolEnvelopeStreamParser
 
         if (_mode is null)
         {
-            var text = _buffer.ToString();
+            // The buffer is copied only in the branches below. Copying it for
+            // every token costs time that grows with its square.
             if (_streamState.DeclaredMode == LlamaSharpToolEnvelopeParser.ToolCallsMode
                 || _streamState.SawNewToolCalls
                 || (_options.EnvelopeMode == ToolEnvelopeMode.Inferred && _streamState.SawLegacyCalls))
             {
                 _mode = LlamaSharpToolEnvelopeParser.ToolCallsMode;
-                foreach (var delta in _toolWalker.Feed(text))
+                foreach (var delta in _toolWalker.Feed(_buffer.ToString()))
                     chunks.Add(ToolEnvelopeStreamChunk.ToolCall(delta));
                 return chunks;
             }
@@ -63,7 +64,7 @@ public sealed class LlamaSharpToolEnvelopeStreamParser
                 _options.EnvelopeMode == ToolEnvelopeMode.Inferred)
             {
                 _mode = LlamaSharpToolEnvelopeParser.RefusalMode;
-                foreach (var delta in _refusalWalker.Feed(text))
+                foreach (var delta in _refusalWalker.Feed(_buffer.ToString()))
                     chunks.Add(ToolEnvelopeStreamChunk.Text(delta));
                 return chunks;
             }
@@ -72,7 +73,7 @@ public sealed class LlamaSharpToolEnvelopeStreamParser
                 || (_options.EnvelopeMode == ToolEnvelopeMode.Inferred && _streamState.SawText))
             {
                 _mode = LlamaSharpToolEnvelopeParser.MessageMode;
-                foreach (var delta in _textWalker.Feed(text))
+                foreach (var delta in _textWalker.Feed(_buffer.ToString()))
                     chunks.Add(ToolEnvelopeStreamChunk.Text(delta));
                 return chunks;
             }
@@ -81,7 +82,7 @@ public sealed class LlamaSharpToolEnvelopeStreamParser
                 || _streamState.SawRefusal)
             {
                 _mode = LlamaSharpToolEnvelopeParser.RefusalMode;
-                foreach (var delta in _textWalker.Feed(text))
+                foreach (var delta in _textWalker.Feed(_buffer.ToString()))
                     chunks.Add(ToolEnvelopeStreamChunk.Text(delta));
                 return chunks;
             }
