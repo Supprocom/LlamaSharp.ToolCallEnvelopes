@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes;
@@ -167,6 +168,10 @@ public static class LlamaSharpRegexToGrammar
 
         private string ParseGroup()
         {
+            // Groups nest by recursion, and a stack overflow cannot be caught.
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                throw new ConversionFailed();
+
             _pos++; // consume '('
             // Allow (?: but reject any other (? form.
             if (!AtEnd && _src[_pos] == '?')

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -98,10 +99,15 @@ public static class LlamaSharpJsonSchemaConverter
         var ok = walker.TryBuild(out var built, out var unsupportedList);
         var unsupportedArr = unsupportedList.ToArray();
 
-        _grammarCache[cacheKey] = new CacheEntry(
-            ok, ok ? built : string.Empty, unsupportedArr,
-            Interlocked.Increment(ref _cacheTick));
-        TrimCache();
+        // How deep the stack reaches depends on the calling thread, so that
+        // refusal is not kept for other callers.
+        if (!walker.StackExceeded)
+        {
+            _grammarCache[cacheKey] = new CacheEntry(
+                ok, ok ? built : string.Empty, unsupportedArr,
+                Interlocked.Increment(ref _cacheTick));
+            TrimCache();
+        }
 
         unsupportedKeywords = unsupportedArr;
         if (!ok) return false;
@@ -199,6 +205,8 @@ public static class LlamaSharpJsonSchemaConverter
         private readonly HashSet<string> _unsupportedSet = new(StringComparer.Ordinal);
         private bool _ruleCountExceeded;
 
+        public bool StackExceeded { get; private set; }
+
         public SchemaWalker(JsonElement root, string prefix = "")
         {
             _root = root;
@@ -287,6 +295,14 @@ public static class LlamaSharpJsonSchemaConverter
         // ───────────────────────────────────────────────────────────────
         private string Visit(JsonElement schema, string pointer, string hint)
         {
+            // A stack overflow ends the process and cannot be caught.
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            {
+                StackExceeded = true;
+                TrackUnsupported($"{pointer} (nested too deeply)");
+                throw new ConversionAbortedException();
+            }
+
             if (_rules.Count >= MaxRulesPerConversion)
             {
                 _ruleCountExceeded = true;
