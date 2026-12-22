@@ -36,6 +36,24 @@ public sealed class ReflectionFreeStringTests
             AssertNamesWrittenAsReference(names);
     }
 
+    [Test]
+    public void PromptAndGrammar_WriteANameAndADescriptionAsJsonSerializerDoes()
+    {
+        const string text = "a \"b\" \\ <c> &'+` \u010d \u20ac \u2028 \ud83d\ude00";
+        var json = JsonSerializer.Serialize(text);
+        var schema = "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{"
+            + json + ":{\"type\":\"null\"}}}";
+
+        var turn = TestCatalog.Turn(tools: [ToolDefinition.Parse("t", text, schema)]);
+
+        turn.Prompt[0].Content.Should()
+            .Contain("tool \"t\": " + json)
+            .And.Contain("arg $[" + json + "]:");
+        // The grammar quotes the JSON text once more, as a literal.
+        turn.Grammar.Should().Contain(
+            "\"" + json.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
+    }
+
     private static void AssertNamesWrittenAsReference(string[] names)
     {
         var schema = new StringBuilder("{\"type\":\"object\",\"additionalProperties\":false,")

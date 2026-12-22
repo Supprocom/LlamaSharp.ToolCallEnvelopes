@@ -29,9 +29,25 @@ internal static class JsonStringUnicode
         return index < 0;
     }
 
-    internal static int IndexOfUnpairedSurrogate(string text)
+    // The same instance when the text is well formed. Otherwise each unpaired surrogate is
+    // spelled out as its six-character code, which any JSON reader takes as ordinary text.
+    internal static string ShowUnpairedSurrogates(string text)
     {
-        for (var index = 0; index < text.Length; index++)
+        var half = IndexOfUnpairedSurrogate(text);
+        if (half < 0)
+            return text;
+
+        var shown = new StringBuilder();
+        var start = 0;
+        for (; half >= 0; start = half + 1, half = IndexOfUnpairedSurrogate(text, start))
+            shown.Append(text, start, half - start).Append($"\\u{(int)text[half]:X4}");
+
+        return shown.Append(text, start, text.Length - start).ToString();
+    }
+
+    internal static int IndexOfUnpairedSurrogate(string text, int start = 0)
+    {
+        for (var index = start; index < text.Length; index++)
         {
             var character = text[index];
             if (!char.IsSurrogate(character))
