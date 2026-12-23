@@ -287,6 +287,8 @@ internal static class GrammarBuilder
             for (var index = 0; index < optional.Length; index++)
                 written[index] = Property(toolIndex, optional[index]);
 
+            // UGG override: UGG7001
+            // Why: shared runs are two, four, eight and so on properties long; a single property needs no run.
             for (var length = 2; length <= written.Length; length *= 2)
             {
                 for (var start = length; start <= written.Length - length; start += length)
@@ -304,6 +306,8 @@ internal static class GrammarBuilder
                     // The longest run that may start here and does not pass the last property.
                     length = next & -next;
                     while (length > written.Length - next)
+                        // UGG override: UGG7001
+                        // Why: a run longer than the properties that are left is halved until it fits.
                         length /= 2;
                     body.Append(' ').Append(Run(next, length));
                 }
@@ -315,6 +319,9 @@ internal static class GrammarBuilder
             return string.Join(" | ", alternatives);
 
             // The properties from start, each of which may be left out.
+
+            // UGG override: UGG7001
+            // Why: a run of one property is written in place; only longer runs have rules of their own.
             string Run(int start, int length) => length == 1
                 ? $"( gap {Terminal(",")} gap {written[start]} )?"
                 : $"t{toolIndex}-schema-{nodeId}-run-{start}-{length}";
@@ -368,6 +375,8 @@ internal static class GrammarBuilder
                 return existing;
 
             var parts = QuotedText(name);
+            // UGG override: UGG7001
+            // Why: a name written as one part needs no rule of its own.
             if (parts.Count == 1)
                 return parts[0];
 
@@ -421,6 +430,8 @@ internal static class GrammarBuilder
 
         private string AtMost(string atom, int maximum, string rulePrefix)
         {
+            // UGG override: UGG7001
+            // Why: at most one repetition needs no rule of its own.
             if (maximum == 1)
                 return $"( {atom} )?";
 
@@ -432,6 +443,8 @@ internal static class GrammarBuilder
             _atMostRules.Add(key, name);
             var largestPower = HighestPowerOfTwo(maximum);
             var below = new List<string>();
+            // UGG override: UGG7001
+            // Why: each halving of the largest power adds one optional run, down to a single repetition.
             for (var power = largestPower / 2; power > 0; power /= 2)
             {
                 below.Add($"( {ExactPower(atom, power, rulePrefix)} )?");
@@ -452,6 +465,8 @@ internal static class GrammarBuilder
                 return string.Empty;
 
             var parts = new List<string>();
+            // UGG override: UGG7001
+            // Why: each power of two that makes up the count adds one run, down to a single repetition.
             for (var power = HighestPowerOfTwo(count); power > 0; power /= 2)
             {
                 if ((count & power) != 0)
@@ -463,6 +478,8 @@ internal static class GrammarBuilder
 
         private string ExactPower(string atom, int power, string rulePrefix)
         {
+            // UGG override: UGG7001
+            // Why: one repetition is the atom itself, so no rule is added.
             if (power == 1)
                 return atom;
 
@@ -485,6 +502,8 @@ internal static class GrammarBuilder
         // itself, so only an integer includes it.
         private string UnsignedInteger(int maximumCharacters, bool withLargest, string rulePrefix)
         {
+            // UGG override: UGG7001
+            // Why: a number of one character is a single digit.
             if (maximumCharacters == 1)
                 return "[0-9]";
 
@@ -587,6 +606,8 @@ internal static class GrammarBuilder
                 if (lowercase != escaped)
                     spellings.Add(Terminal(lowercase));
 
+                // UGG override: UGG7001
+                // Why: a character with a single spelling stays part of the fixed text.
                 if (spellings.Count == 1)
                 {
                     fixedText.Append(escaped);

@@ -357,6 +357,8 @@ internal sealed class SchemaKeywordReader
         var names = type.EnumerateArray()
             .Select(entry => entry.ValueKind == JsonValueKind.String ? entry.GetString() : null)
             .ToArray();
+        // UGG override: UGG7001
+        // Why: a nullable type list holds exactly two names, the type and null.
         if (names.Length == 2
             && names.Count(name => name == "null") == 1
             && KindNamed(names[0] == "null" ? names[1] : names[0]) is { } other)

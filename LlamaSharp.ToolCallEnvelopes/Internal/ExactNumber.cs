@@ -87,6 +87,8 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
             return "0";
 
         var sign = Negative ? "-" : string.Empty;
+        // UGG override: UGG7001
+        // Why: a mantissa of one digit is written without a decimal point.
         var mantissa = Digits.Length == 1 ? Digits : $"{Digits[0]}.{Digits[1..]}";
         var scientific = mantissa + "E"
             + (Exponent + Digits.Length - 1).ToString(CultureInfo.InvariantCulture);

@@ -86,6 +86,8 @@ internal static class ToolEnvelopeParser
             var properties = root.EnumerateObject().ToArray();
             if (!TryCheckUnique(properties, plan, output, string.Empty, out error))
                 return false;
+            // UGG override: UGG7001
+            // Why: a reply holds exactly one root field.
             if (properties.Length != 1)
             {
                 var observed = properties.Length == 0
@@ -326,6 +328,8 @@ internal static class ToolEnvelopeParser
             if (!TryCheckUnique(properties, plan, output, callPointer, out error))
                 return false;
 
+            // UGG override: UGG7001
+            // Why: a tool call holds exactly two fields, name and arguments.
             if (properties.Length != 2
                 || properties.Any(property => property.Name is not ("name" or "arguments")))
             {

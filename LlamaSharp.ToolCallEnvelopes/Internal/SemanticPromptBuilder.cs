@@ -48,6 +48,8 @@ internal static class SemanticPromptBuilder
             output.Write(
                 $"Tool request: {{\"tool_calls\":[{{\"name\":{name},\"arguments\":{{...}}}}]}}\n");
             output.Write($"Use one listed tool name and only that tool's listed arguments.\n");
+            // UGG override: UGG7001
+            // Why: the sentence about several calls is needed only when a turn may hold more than one.
             if (options.MaxCallsPerTurn > 1)
             {
                 output.Write(
@@ -99,6 +101,8 @@ internal static class SemanticPromptBuilder
             return;
         }
 
+        // UGG override: UGG3105
+        // Why: only an object has properties to list.
         if (node.Kind != SchemaKind.Object)
             return;
 

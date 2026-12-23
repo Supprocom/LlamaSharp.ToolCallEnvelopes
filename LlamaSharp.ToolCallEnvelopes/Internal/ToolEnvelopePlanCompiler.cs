@@ -95,6 +95,8 @@ internal static class ToolEnvelopePlanCompiler
                 string.Empty));
         }
 
+        // UGG override: UGG7001
+        // Why: a name is repeated when more than one tool has it.
         foreach (var duplicate in tools
                      .GroupBy(tool => tool.Name, StringComparer.Ordinal)
                      .Where(group => group.Count() > 1))

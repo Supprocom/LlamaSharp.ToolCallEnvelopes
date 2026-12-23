@@ -262,6 +262,8 @@ internal sealed class SchemaCompiler
             return null;
         }
 
+        // UGG override: UGG7001
+        // Why: the referenced schema's first level is the level of the reference, so it counts once.
         if (_compiledByPointer.TryGetValue(targetPointer, out var compiled)
             && depth + compiled.InstanceDepth - 1 > Limits.MaxSchemaDepth)
         {
@@ -737,6 +739,8 @@ internal sealed class SchemaCompiler
             var value = bytes[index];
             if (value == '%')
             {
+                // UGG override: UGG7001
+                // Why: a percent escape is the percent sign and two hex digits.
                 if (index + 2 >= bytes.Length
                     || !Uri.IsHexDigit((char)bytes[index + 1])
                     || !Uri.IsHexDigit((char)bytes[index + 2]))
@@ -746,6 +750,8 @@ internal sealed class SchemaCompiler
 
                 value = (byte)((Uri.FromHex((char)bytes[index + 1]) << 4)
                                | Uri.FromHex((char)bytes[index + 2]));
+                // UGG override: UGG7001
+                // Why: moves past the two hex digits of the escape just read.
                 index += 2;
             }
 
