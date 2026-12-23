@@ -339,8 +339,8 @@ internal static class Program
             ToolEnvelopeTurn turn,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            using var context = weights.CreateContext(modelParameters);
-            var executor = new InteractiveExecutor(context);
+            // InteractiveExecutor turns the end token into a line break and writes on.
+            var executor = new StatelessExecutor(weights, modelParameters);
             var grammar = new Grammar(turn.Grammar, "root");
             var inference = new InferenceParams
             {
