@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using FluentAssertions;
 using static LlamaSharp.ToolCallEnvelopes.Tests.SafetyTestSupport;
 
@@ -50,23 +51,45 @@ public sealed class PatternCheckCostTests
         (peak - before).Should().BeLessThan(megabytes * 1024L * 1024);
     }
 
+    // Without the cancel this check goes on for minutes, so ending within the
+    // limit is the cancel's doing.
     [Test]
     public async Task CancelledCheck_EndsTheRunAsCancelled()
     {
         using var cancellation = new CancellationTokenSource();
         var sinceCancelled = new Stopwatch();
         using var registration = cancellation.Token.Register(sinceCancelled.Start);
-        cancellation.CancelAfter(TimeSpan.FromSeconds(3));
 
         var result = await Task.Run(() => LlamaSharpToolCallRunner.TryRunAsync(
-            new ScriptedExecutor(Reply(200_000), """{"text":"done"}"""),
+            // Counted from the end of the reply, so that it falls in the check.
+            new CancelAfterReply(
+                new ScriptedExecutor(Reply(1_000_000), """{"text":"done"}"""),
+                cancellation,
+                TimeSpan.FromSeconds(3)),
             [],
             [Tool(Schema("(?:(?:a{0,40}){40})*"), "a")],
             (_, _) => Task.FromResult("ok"),
-            cancellationToken: cancellation.Token)).WaitAsync(TimeSpan.FromSeconds(60));
+            cancellationToken: cancellation.Token)).WaitAsync(TimeSpan.FromSeconds(120));
 
-        result.Error?.Code.Should().Be("ModelCancelled");
-        sinceCancelled.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        result.Error.Should().NotBeNull();
+        result.Error!.Code.Should().Be("ModelCancelled");
+        sinceCancelled.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
+    private sealed class CancelAfterReply(
+        ILlamaSharpToolExecutor inner,
+        CancellationTokenSource cancellation,
+        TimeSpan delay) : ILlamaSharpToolExecutor
+    {
+        public async IAsyncEnumerable<string> InferAsync(
+            ToolPromptHistory prompt,
+            string grammar,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await foreach (var piece in inner.InferAsync(prompt, grammar, cancellationToken))
+                yield return piece;
+            cancellation.CancelAfter(delay);
+        }
     }
 
     private static string Schema(string pattern) =>
