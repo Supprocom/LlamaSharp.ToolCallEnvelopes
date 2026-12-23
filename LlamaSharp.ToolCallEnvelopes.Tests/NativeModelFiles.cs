@@ -18,7 +18,7 @@ internal static class NativeModelFiles
         var folder = Environment.GetEnvironmentVariable(FolderVariable);
         if (string.IsNullOrWhiteSpace(folder))
         {
-            Assert.Fail(
+            throw new AssertionException(
                 $"NativeModel tests require {FolderVariable} to name the folder that holds "
                 + $"{string.Join(", ", Names)}.");
         }

@@ -226,7 +226,12 @@ internal sealed class ManagedToolRun
             }
         }
 
-        _cancellationToken.ThrowIfCancellationRequested();
+        // A cancellation says nothing by itself: what it holds, or else what closing the stream
+        // threw, is the cause.
+        var thrownWhileReading = readingException is OperationCanceledException cancellation
+            ? cancellation.InnerException
+            : readingException;
+        ThrowIfCancelled(thrownWhileReading ?? closingException);
 
         // An early error or a failed observer means we cancelled the inference ourselves, so a
         // stream that ends its closing with a cancellation is only answering that.
@@ -327,6 +332,7 @@ internal sealed class ManagedToolRun
             }
             catch (Exception exception)
             {
+                ThrowIfCancelled(exception);
                 return Fail(
                     ToolRunFailureCode.ToolExecutionFailed,
                     ToolRunFailureMessages.ToolExecution(
@@ -393,6 +399,7 @@ internal sealed class ManagedToolRun
         }
         catch (Exception exception)
         {
+            ThrowIfCancelled(exception);
             var position = new RunPosition(update.TurnIndex, update.AttemptIndex);
             return Fail(
                 ToolRunFailureCode.ObserverFailed,
@@ -404,6 +411,20 @@ internal sealed class ManagedToolRun
                 position,
                 exception: exception);
         }
+    }
+
+    // Cancelled by the caller: that is the answer, with what a callback threw instead kept inside.
+    private void ThrowIfCancelled(Exception? cause)
+    {
+        if (!_cancellationToken.IsCancellationRequested)
+            return;
+        if (cause is null or OperationCanceledException)
+            _cancellationToken.ThrowIfCancellationRequested();
+
+        throw new OperationCanceledException(
+            "The run was cancelled, and what it had called then threw the inner exception.",
+            cause,
+            _cancellationToken);
     }
 
     private ToolRunResult.Completed Complete(ToolEnvelopeOutcome.Final outcome)
@@ -485,11 +506,22 @@ internal sealed class ManagedToolRun
     private static ReadOnlyCollection<T> Snapshot<T>(IEnumerable<T> values) =>
         Array.AsReadOnly(values.ToArray());
 
-    private string ExceptionDetail(Exception exception) =>
-        _plan.CreateDiagnosticPreview(
-            string.IsNullOrWhiteSpace(exception.Message)
-                ? "The exception supplied no message."
-                : exception.Message);
+    private string ExceptionDetail(Exception exception)
+    {
+        string message;
+        try
+        {
+            message = exception.Message;
+        }
+        catch (Exception unreadable)
+        {
+            message = $"{exception.GetType().Name} has no readable message: "
+                      + $"reading it threw {unreadable.GetType().Name}.";
+        }
+
+        return _plan.CreateDiagnosticPreview(
+            string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
+    }
 
     private abstract record AttemptResult
     {
