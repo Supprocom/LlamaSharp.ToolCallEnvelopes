@@ -101,11 +101,6 @@ internal static class SemanticPromptBuilder
             return;
         }
 
-        // UGG override: UGG3105
-        // Why: only an object has properties to list.
-        if (node.Kind != SchemaKind.Object)
-            return;
-
         foreach (var property in node.Properties)
         {
             if (output.Length > limit)
