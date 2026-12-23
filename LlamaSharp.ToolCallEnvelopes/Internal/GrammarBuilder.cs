@@ -273,23 +273,38 @@ internal static class GrammarBuilder
                 return body.ToString();
             }
 
-            var alternatives = new List<string>
-            {
-                $"{Terminal("{")} gap {Terminal("}")}",
-            };
+            return BuildOptionalObject(toolIndex, schema.Id, optional);
+        }
 
-            for (var first = 0; first < optional.Length; first++)
+        // Each property that may come first is followed by runs of the later ones. A run of two,
+        // four, eight and so on is a rule that all alternatives share, so the grammar does not grow
+        // with the square of the number of properties. The runs are halved and not chained: llama.cpp
+        // refuses rules that are chained more than 256 levels deep.
+        private string BuildOptionalObject(int toolIndex, int nodeId, SchemaProperty[] optional)
+        {
+            var written = new string[optional.Length];
+            for (var index = 0; index < optional.Length; index++)
+                written[index] = Property(toolIndex, optional[index]);
+
+            for (var length = 2; length <= written.Length; length *= 2)
+            {
+                for (var start = length; start <= written.Length - length; start += length)
+                    AddRule(Run(start, length), $"{Run(start, length / 2)} {Run(start + (length / 2), length / 2)}");
+            }
+
+            var alternatives = new List<string> { $"{Terminal("{")} gap {Terminal("}")}" };
+            for (var first = 0; first < written.Length; first++)
             {
                 var body = new StringBuilder();
-                body.Append(Terminal("{")).Append(" gap ")
-                    .Append(Property(toolIndex, optional[first]));
-                for (var later = first + 1; later < optional.Length; later++)
+                body.Append(Terminal("{")).Append(" gap ").Append(written[first]);
+                var length = 1;
+                for (var next = first + 1; next < written.Length; next += length)
                 {
-                    body.Append(" ( gap ")
-                        .Append(Terminal(","))
-                        .Append(" gap ")
-                        .Append(Property(toolIndex, optional[later]))
-                        .Append(" )?");
+                    // The longest run that may start here and does not pass the last property.
+                    length = next & -next;
+                    while (length > written.Length - next)
+                        length /= 2;
+                    body.Append(' ').Append(Run(next, length));
                 }
 
                 body.Append(" gap ").Append(Terminal("}"));
@@ -297,6 +312,11 @@ internal static class GrammarBuilder
             }
 
             return string.Join(" | ", alternatives);
+
+            // The properties from start, each of which may be left out.
+            string Run(int start, int length) => length == 1
+                ? $"( gap {Terminal(",")} gap {written[start]} )?"
+                : $"t{toolIndex}-schema-{nodeId}-run-{start}-{length}";
         }
 
         private string BuildArray(int toolIndex, SchemaNode schema)

@@ -1,3 +1,4 @@
+using System.Text;
 using LLama;
 using LLama.Common;
 using LLama.Native;
@@ -90,6 +91,36 @@ public sealed class NativeGrammarCompilationTests
         chain.GetName(0).Should().Contain("grammar");
     }
 
+    [TestCase(32)]
+    [TestCase(1000)]
+    public void ObjectOfOptionalProperties_LoadsInLlamaCppAndAcceptsAReply(int count)
+    {
+        var properties = string.Join(",", Enumerable.Range(0, count).Select(index => $"\"p{index}\":{{\"type\":\"null\"}}"));
+        var schema = $"{{\"type\":\"object\",\"properties\":{{{properties}}},\"additionalProperties\":false}}";
+        var defaults = ToolEnvelopeLimits.Constrained;
+        var limits = count <= defaults.MaxPropertiesPerObject
+            ? defaults
+            : defaults with
+            {
+                MaxPropertiesPerObject = count,
+                MaxSchemaRules = count + 1,
+                MaxCatalogPromptCharacters = 100_000,
+            };
+        var turn = TestCatalog.Turn(
+            ToolChoice.Required,
+            limits: limits,
+            tools: [ToolDefinition.Parse("wide", "Compiles.", schema)]);
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
+
+        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
+
+        chain.Count.Should().Be(1);
+        chain.GetName(0).Should().Contain("grammar");
+        var reply = "{\"tool_calls\":[{\"name\":\"wide\",\"arguments\":{\"p1\":null,\"p" + (count - 2) + "\":null}}]}";
+        GrammarMatcher.Matches(turn.Grammar, "root", reply).Should().BeTrue();
+        LlamaCppAccepts(turn.Grammar, reply).Should().BeTrue();
+    }
+
     [Test]
     public void LargeConfiguredBounds_CompileWithoutNativeRepetitionExpansion()
     {
@@ -170,6 +201,29 @@ public sealed class NativeGrammarCompilationTests
 
         cases.Should().HaveCount(44);
         cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+    }
+
+    // Whether llama.cpp's own grammar sampler takes every token of the text and then the end.
+    private bool LlamaCppAccepts(string grammar, string text)
+    {
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
+        chain.AddGrammar(_weights.Vocab, grammar, "root");
+        foreach (var token in _weights.Tokenize(text, false, false, Encoding.UTF8))
+        {
+            if (!Allows(chain, token))
+                return false;
+            chain.Accept(token);
+        }
+
+        return Allows(chain, _weights.Vocab.EOS!.Value);
+    }
+
+    private static bool Allows(SafeLLamaSamplerChainHandle chain, LLamaToken token)
+    {
+        var candidates = new LLamaTokenDataArray(new LLamaTokenData[] { new(token, 0f, 0f) });
+        using var pin = LLamaTokenDataArrayNative.Create(candidates, out var native);
+        chain.Apply(ref native);
+        return !float.IsNegativeInfinity(native.Data[0].Logit);
     }
 
     private static ToolDefinition[] Tools(int count) => count switch
