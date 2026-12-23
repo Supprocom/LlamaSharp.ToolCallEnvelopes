@@ -40,6 +40,11 @@ public static class LlamaSharpRegexToGrammar
     // and LLamaSharp then ends the process.
     internal const int LlamaRepetitionThreshold = 2000;
 
+    // llama.cpp reads a grammar by calling itself at each "(", and ends the
+    // process when the stack runs out. On a 256 KB thread, the smallest tried
+    // with LLamaSharp 0.27.0, it loads 527 levels and not 547.
+    private const int LlamaNestingLimit = 500;
+
     /// <summary>
     /// Attempts to convert <paramref name="pattern"/> to a GBNF body
     /// matching the same language surrounded by JSON string delimiters.
@@ -78,7 +83,7 @@ public static class LlamaSharpRegexToGrammar
             matcher = whole;
             grammarBody = "\"\\\"\" " + parser.Body() + " \"\\\"\"";
             repetitions = parser.Repetitions;
-            loads = parser.Loads;
+            loads = parser.Loads && parser.Nesting() <= LlamaNestingLimit;
             return true;
         }
         catch (ConversionFailed)
@@ -110,6 +115,23 @@ public static class LlamaSharpRegexToGrammar
         private readonly List<string> _pieces;
 
         public string Body() => string.Concat(_pieces);
+
+        // How deep the brackets of the body go. A literal piece is quoted, so
+        // it is never taken for one.
+        public int Nesting()
+        {
+            var open = 0;
+            var deepest = 0;
+            foreach (var piece in _pieces)
+            {
+                if (piece == "( ")
+                    deepest = Math.Max(deepest, ++open);
+                else if (piece == " )")
+                    open--;
+            }
+
+            return deepest;
+        }
 
         public bool AtEnd => _pos >= _src.Length;
 

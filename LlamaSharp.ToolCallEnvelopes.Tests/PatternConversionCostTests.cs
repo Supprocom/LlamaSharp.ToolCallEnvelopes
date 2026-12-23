@@ -43,4 +43,19 @@ public sealed class PatternConversionCostTests
     [TestCase("[[:a:]")]
     public void ClassThatCannotBeWritten_IsRefused(string pattern) =>
         LlamaSharpRegexToGrammar.TryConvert(pattern, out _).Should().BeFalse();
+
+    // llama.cpp ends the process on a grammar with brackets deeper than its
+    // stack goes, so such a pattern is not written into one.
+    [TestCase(500, true)]
+    [TestCase(501, false)]
+    public void NestingLlamaCannotLoad_IsNotWritten(int depth, bool written)
+    {
+        var pattern = new string('(', depth) + "a" + new string(')', depth);
+        var schema = """{"type":"object","properties":{"v":{"type":"string","pattern":"P"}}}"""
+            .Replace("P", pattern, StringComparison.Ordinal);
+
+        SafetyTestSupport.Unsupported(schema)
+            .Any(entry => entry.EndsWith("/pattern", StringComparison.Ordinal))
+            .Should().Be(!written);
+    }
 }
