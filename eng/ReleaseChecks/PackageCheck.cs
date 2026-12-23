@@ -166,12 +166,11 @@ internal static class PackageCheck
             var readme = ReadZipText(main, mainName, "README.md");
             if (!Regex.IsMatch(
                     readme,
-                    Regex.Escape($"dotnet add package {PackageId} --version {expectedVersion}"),
-                    RegexOptions.IgnoreCase))
+                    $@"(?m)^{Regex.Escape($"dotnet add package {PackageId}")}\r?$"))
             {
                 throw new CheckFailedException(
-                    $"Packaged README does not install exact version {expectedVersion}. Update the public " +
-                    "example and repack before publication.");
+                    "Packaged README does not install the package without naming a version. Update the "
+                    + "public example and repack before publication.");
             }
 
             if (Regex.IsMatch(readme, @"(?i)\blegacy\b"))
