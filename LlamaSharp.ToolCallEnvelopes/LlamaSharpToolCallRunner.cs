@@ -458,6 +458,13 @@ public static class LlamaSharpToolCallRunner
                 // cannot be relied on to have been applied.
                 if (result.Kind == ToolEnvelopeResultMode.ToolCalls)
                     CheckToolCalls(result.ToolCalls, turnToolChoice, options, tools, raw.ToString(), cancellationToken);
+                // The grammar of a forced turn allows nothing but calls.
+                if (result.ToolCalls.Count == 0
+                    && turnToolChoice.Mode is ToolChoiceMode.Required or ToolChoiceMode.Named)
+                {
+                    throw new LlamaSharpToolEnvelopeException(
+                        "ToolCallRequired", "The reply must call a tool.", raw.ToString(), "$");
+                }
             }
             catch (LlamaSharpToolEnvelopeException ex)
             {
