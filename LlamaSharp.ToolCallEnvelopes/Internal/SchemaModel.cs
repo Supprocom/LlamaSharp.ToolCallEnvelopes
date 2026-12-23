@@ -39,6 +39,7 @@ internal sealed record SchemaNode
     internal required int Id { get; init; }
     internal required SchemaKind Kind { get; init; }
     internal required int InstanceDepth { get; init; }
+    internal bool AllowsNull { get; init; }
     internal string? Description { get; init; }
     internal IReadOnlyList<SchemaProperty> Properties { get; init; } = [];
     internal SchemaNode? Items { get; init; }

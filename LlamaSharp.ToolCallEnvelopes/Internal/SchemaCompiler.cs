@@ -42,6 +42,15 @@ internal sealed class SchemaCompiler
                 "Tool arguments must declare type object at the schema root.",
                 "/type");
         }
+        else if (root?.AllowsNull == true)
+        {
+            _context.Add(
+                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+                "Tool arguments are always an object, so the schema root cannot allow null. "
+                + "Declare type object only. For a schema from JsonSchemaExporter, set "
+                + "TreatNullObliviousAsNonNullable = true in JsonSchemaExporterOptions.",
+                "/type");
+        }
 
         if (_nextNodeId > Limits.MaxSchemaRules)
         {
@@ -120,17 +129,17 @@ internal sealed class SchemaCompiler
             if (schema.TryGetProperty("$ref", out var reference))
                 return CompileReference(schema, reference, pointer, depth);
 
-            if (!_keywords.TryReadKind(schema, pointer, out var kind))
+            if (!_keywords.TryReadKind(schema, pointer, out var kind, out var allowsNull))
                 return null;
 
             _keywords.ValidateKeywords(schema, kind, pointer);
             var description = _keywords.ReadDescription(schema, pointer);
             var supportsLiterals = kind is not (SchemaKind.Object or SchemaKind.Array);
             var enumeration = supportsLiterals
-                ? _keywords.ReadEnumeration(schema, kind, pointer)
+                ? _keywords.ReadEnumeration(schema, kind, allowsNull, pointer)
                 : Array.Empty<JsonElement>();
             var constant = supportsLiterals
-                ? _keywords.ReadConstant(schema, kind, pointer)
+                ? _keywords.ReadConstant(schema, kind, allowsNull, pointer)
                 : null;
             if (supportsLiterals)
                 _keywords.ValidateConstantAgainstEnumeration(constant, enumeration, pointer);
@@ -143,9 +152,9 @@ internal sealed class SchemaCompiler
                 SchemaKind.Array => CompileArray(
                     schema, pointer, depth, id, description),
                 SchemaKind.String => CompileString(
-                    schema, pointer, id, description, enumeration, constant),
+                    schema, pointer, id, description, enumeration, constant, allowsNull),
                 SchemaKind.Integer or SchemaKind.Number => CompileNumber(
-                    schema, pointer, id, kind, description, enumeration, constant),
+                    schema, pointer, id, kind, description, enumeration, constant, allowsNull),
                 SchemaKind.Boolean or SchemaKind.Null => new SchemaNode
                 {
                     Id = id,
@@ -162,8 +171,12 @@ internal sealed class SchemaCompiler
                     + "maintainer."),
             };
 
-            if (node is not null)
-                _compiledByPointer[pointer] = node;
+            if (node is null)
+                return null;
+
+            if (allowsNull)
+                node = node with { AllowsNull = true };
+            _compiledByPointer[pointer] = node;
             return node;
         }
         finally
@@ -402,7 +415,8 @@ internal sealed class SchemaCompiler
         int id,
         string? description,
         IReadOnlyList<JsonElement> enumeration,
-        JsonElement? constant)
+        JsonElement? constant,
+        bool allowsNull)
     {
         var minimum = _keywords.ReadNonNegativeInteger(schema, "minLength", pointer, 0);
         var declaredMaximum = _keywords.ReadNonNegativeInteger(
@@ -426,6 +440,12 @@ internal sealed class SchemaCompiler
         for (var index = 0; index < enumeration.Count; index++)
         {
             var value = enumeration[index];
+            if (allowsNull && value.ValueKind == JsonValueKind.Null)
+            {
+                effectiveEnumeration.Add(value);
+                continue;
+            }
+
             if (value.ValueKind != JsonValueKind.String)
                 continue;
 
@@ -501,7 +521,8 @@ internal sealed class SchemaCompiler
         SchemaKind kind,
         string? description,
         IReadOnlyList<JsonElement> enumeration,
-        JsonElement? constant)
+        JsonElement? constant,
+        bool allowsNull)
     {
         var minimum = _keywords.ReadBound(schema, "minimum", pointer, out var minimumText);
         var maximum = _keywords.ReadBound(schema, "maximum", pointer, out var maximumText);
@@ -518,6 +539,12 @@ internal sealed class SchemaCompiler
         for (var index = 0; index < enumeration.Count; index++)
         {
             var value = enumeration[index];
+            if (allowsNull && value.ValueKind == JsonValueKind.Null)
+            {
+                effectiveEnumeration.Add(value);
+                continue;
+            }
+
             if (!SchemaKeywordReader.TryReadNumber(value, out var number)
                 || IsOutside(number, minimum, maximum))
             {

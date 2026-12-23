@@ -235,6 +235,10 @@ internal static class GrammarBuilder
                             + "maintainer."),
                     };
 
+            // A const or an enum says itself whether null is one of its values.
+            if (schema.AllowsNull && schema.Constant is null && schema.EnumValues.Count == 0)
+                body += $" | {Terminal("null")}";
+
             AddRule(name, body);
             return name;
         }

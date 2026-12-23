@@ -116,7 +116,9 @@ internal static class SemanticPromptBuilder
                 output.Write($", required when its parent is present");
             AppendConstraints(output, property.Schema);
 
-            var descendantsRequired = ancestorsRequired && property.IsRequired;
+            // Inside a value that may be null, nothing is required in every reply.
+            var descendantsRequired =
+                ancestorsRequired && property.IsRequired && !property.Schema.AllowsNull;
             if (property.Schema.Kind == SchemaKind.Array)
                 AppendArrayItems(output, property.Schema, path, descendantsRequired, limit);
             else
@@ -140,9 +142,9 @@ internal static class SemanticPromptBuilder
         if (output.Length <= limit)
         {
             if (item.Kind == SchemaKind.Array)
-                AppendArrayItems(output, item, path, ancestorsRequired, limit);
+                AppendArrayItems(output, item, path, ancestorsRequired && !item.AllowsNull, limit);
             else
-                AppendProperties(output, item, path, ancestorsRequired, limit);
+                AppendProperties(output, item, path, ancestorsRequired && !item.AllowsNull, limit);
         }
 
         path.Pop();
@@ -153,11 +155,16 @@ internal static class SemanticPromptBuilder
     {
         while (node.Kind == SchemaKind.Array && node.Items is { } items)
         {
+            // Before "array", so that it is not read as the items' own "or null".
+            if (node.AllowsNull)
+                output.Write($"null or ");
             output.Write($"array of ");
             node = items;
         }
 
         output.Write($"{node.Kind}");
+        if (node.AllowsNull)
+            output.Write($" or null");
     }
 
     // The rest of a catalog line, its end included.

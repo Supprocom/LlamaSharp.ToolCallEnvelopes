@@ -16,6 +16,9 @@ internal static class SchemaValidator
         if (!StackGuard.HasRoom)
             return TryValidateOnFreshStack(schema, value, pointer, limits, out violation);
 
+        if (schema.AllowsNull && value.ValueKind == JsonValueKind.Null)
+            return TryValidateNull(schema, pointer, out violation);
+
         if (!KindMatches(schema.Kind, value))
         {
             violation = new SchemaViolation(
@@ -40,14 +43,14 @@ internal static class SchemaValidator
 
         if (schema.Constant is { } constant && !Matches(constant))
         {
-            violation = new SchemaViolation(pointer, "The value does not match const.");
+            violation = NotTheConstant(pointer);
             return false;
         }
 
         if (schema.EnumValues.Count > 0
             && !schema.EnumValues.Any(Matches))
         {
-            violation = new SchemaViolation(pointer, "The value is not one of the allowed enum values.");
+            violation = NotInTheEnumeration(pointer);
             return false;
         }
 
@@ -78,6 +81,28 @@ internal static class SchemaValidator
             ? SchemaKeywordReader.TryReadNumber(candidate, out var literal) && literal == number
             : ValuesEqual(value, candidate);
     }
+
+    // The type allows null here; const and enum still have to hold it.
+    private static bool TryValidateNull(
+        SchemaNode schema,
+        string pointer,
+        [NotNullWhen(false)] out SchemaViolation? violation)
+    {
+        if (schema.Constant is { } constant && constant.ValueKind != JsonValueKind.Null)
+            violation = NotTheConstant(pointer);
+        else if (schema.EnumValues.Count > 0
+                 && !schema.EnumValues.Any(value => value.ValueKind == JsonValueKind.Null))
+            violation = NotInTheEnumeration(pointer);
+        else
+            violation = null;
+        return violation is null;
+    }
+
+    private static SchemaViolation NotTheConstant(string pointer) =>
+        new(pointer, "The value does not match const.");
+
+    private static SchemaViolation NotInTheEnumeration(string pointer) =>
+        new(pointer, "The value is not one of the allowed enum values.");
 
     private static bool TryValidateOnFreshStack(
         SchemaNode schema,

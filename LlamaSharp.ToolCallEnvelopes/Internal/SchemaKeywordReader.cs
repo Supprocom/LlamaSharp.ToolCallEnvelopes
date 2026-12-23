@@ -116,6 +116,7 @@ internal sealed class SchemaKeywordReader
     internal IReadOnlyList<JsonElement> ReadEnumeration(
         JsonElement schema,
         SchemaKind kind,
+        bool allowsNull,
         string pointer)
     {
         if (!schema.TryGetProperty("enum", out var enumeration))
@@ -163,7 +164,7 @@ internal sealed class SchemaKeywordReader
         var firstIndexes = new Dictionary<(JsonValueKind, object?), int>();
         for (var index = 0; index < values.Length; index++)
         {
-            if (!ValueMatchesKind(values[index], kind))
+            if (!ValueMatchesKind(values[index], kind, allowsNull))
             {
                 AddUnusableLiteral(
                     "enum",
@@ -197,12 +198,16 @@ internal sealed class SchemaKeywordReader
         _ => (value.ValueKind, value.GetRawText()),
     };
 
-    internal JsonElement? ReadConstant(JsonElement schema, SchemaKind kind, string pointer)
+    internal JsonElement? ReadConstant(
+        JsonElement schema,
+        SchemaKind kind,
+        bool allowsNull,
+        string pointer)
     {
         if (!schema.TryGetProperty("const", out var constant))
             return null;
 
-        if (!ValueMatchesKind(constant, kind))
+        if (!ValueMatchesKind(constant, kind, allowsNull))
         {
             AddUnusableLiteral(
                 "const",
@@ -301,10 +306,25 @@ internal sealed class SchemaKeywordReader
         return value;
     }
 
-    internal bool TryReadKind(JsonElement schema, string pointer, out SchemaKind kind)
+    internal bool TryReadKind(
+        JsonElement schema,
+        string pointer,
+        out SchemaKind kind,
+        out bool allowsNull)
     {
         kind = default;
-        if (!schema.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String)
+        allowsNull = false;
+        // .NET's schema generator writes an enum that is sent as text without a type.
+        if (!schema.TryGetProperty("type", out var type) && IsTextEnumeration(schema, out allowsNull))
+        {
+            kind = SchemaKind.String;
+            return true;
+        }
+
+        if (type.ValueKind == JsonValueKind.Array)
+            return TryReadNullableKind(type, pointer, out kind, out allowsNull);
+
+        if (type.ValueKind != JsonValueKind.String)
         {
             _context.Add(
                 ToolEnvelopePlanDiagnosticCode.InvalidSchema,
@@ -314,18 +334,7 @@ internal sealed class SchemaKeywordReader
         }
 
         var name = type.GetString();
-        var known = name switch
-        {
-            "object" => SchemaKind.Object,
-            "array" => SchemaKind.Array,
-            "string" => SchemaKind.String,
-            "integer" => SchemaKind.Integer,
-            "number" => SchemaKind.Number,
-            "boolean" => SchemaKind.Boolean,
-            "null" => SchemaKind.Null,
-            _ => (SchemaKind?)null,
-        };
-
+        var known = KindNamed(name);
         if (known is null)
         {
             _context.Add(
@@ -336,6 +345,68 @@ internal sealed class SchemaKeywordReader
         }
 
         kind = known.Value;
+        return true;
+    }
+
+    private bool TryReadNullableKind(
+        JsonElement type,
+        string pointer,
+        out SchemaKind kind,
+        out bool allowsNull)
+    {
+        var names = type.EnumerateArray()
+            .Select(entry => entry.ValueKind == JsonValueKind.String ? entry.GetString() : null)
+            .ToArray();
+        if (names.Length == 2
+            && names.Count(name => name == "null") == 1
+            && KindNamed(names[0] == "null" ? names[1] : names[0]) is { } other)
+        {
+            kind = other;
+            allowsNull = true;
+            return true;
+        }
+
+        _context.Add(
+            ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+            "A type list is accepted only as one supported type and \"null\", in either order, "
+            + "such as [\"integer\",\"null\"]. For a schema from JsonSchemaExporter, export with "
+            + "JsonSerializerOptions.Strict, which writes one type for a number.",
+            JsonPointers.Property(pointer, "type"));
+        kind = default;
+        allowsNull = false;
+        return false;
+    }
+
+    private static SchemaKind? KindNamed(string? name) => name switch
+    {
+        "object" => SchemaKind.Object,
+        "array" => SchemaKind.Array,
+        "string" => SchemaKind.String,
+        "integer" => SchemaKind.Integer,
+        "number" => SchemaKind.Number,
+        "boolean" => SchemaKind.Boolean,
+        "null" => SchemaKind.Null,
+        _ => null,
+    };
+
+    // An enum of texts, or of texts and null.
+    private static bool IsTextEnumeration(JsonElement schema, out bool allowsNull)
+    {
+        allowsNull = false;
+        if (!schema.TryGetProperty("enum", out var enumeration)
+            || enumeration.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        var kinds = enumeration.EnumerateArray().Select(value => value.ValueKind).ToArray();
+        if (!kinds.Contains(JsonValueKind.String)
+            || kinds.Any(kind => kind is not (JsonValueKind.String or JsonValueKind.Null)))
+        {
+            return false;
+        }
+
+        allowsNull = kinds.Contains(JsonValueKind.Null);
         return true;
     }
 
@@ -461,14 +532,15 @@ internal sealed class SchemaKeywordReader
                && ExactNumber.TryParseInDecimalRange(value.GetRawText(), out number);
     }
 
-    private static bool ValueMatchesKind(JsonElement value, SchemaKind kind) => kind switch
-    {
-        SchemaKind.String => value.ValueKind == JsonValueKind.String,
-        SchemaKind.Integer => TryReadNumber(value, out var number) && number.IsInteger,
-        SchemaKind.Number => TryReadNumber(value, out _),
-        SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-        SchemaKind.Null => value.ValueKind == JsonValueKind.Null,
-        _ => throw new UnreachableException("Only literal schema kinds take enum or const."),
-    };
+    private static bool ValueMatchesKind(JsonElement value, SchemaKind kind, bool allowsNull) =>
+        allowsNull && value.ValueKind == JsonValueKind.Null || kind switch
+        {
+            SchemaKind.String => value.ValueKind == JsonValueKind.String,
+            SchemaKind.Integer => TryReadNumber(value, out var number) && number.IsInteger,
+            SchemaKind.Number => TryReadNumber(value, out _),
+            SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            SchemaKind.Null => value.ValueKind == JsonValueKind.Null,
+            _ => throw new UnreachableException("Only literal schema kinds take enum or const."),
+        };
 
 }
