@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace ReleaseChecks;
 
@@ -114,7 +115,9 @@ internal static partial class ConsumerCheck
         var versionProperty = $"-p:PackageVersionUnderTest={ExpectedVersion}";
         var project = Path.Combine(workingPath, "PackageConsumer.csproj");
         var packagesPath = Path.Combine(workingPath, "packages");
-        if (Dotnet(["restore", project, versionProperty, "--source", sourcePath, "--source", PublicSource, "--packages", packagesPath, "--no-cache", "--force-evaluate", .. options], null) != 0)
+        var configPath = Path.Combine(workingPath, "nuget.config");
+        WriteSources(configPath, sourcePath);
+        if (Dotnet(["restore", project, versionProperty, "--configfile", configPath, "--packages", packagesPath, "--no-cache", "--force-evaluate", .. options], null) != 0)
         {
             throw new CheckFailedException(
                 "The isolated net10.0 consumer could not restore the packed release from " +
@@ -143,6 +146,33 @@ internal static partial class ConsumerCheck
         }
 
         return (project, versionProperty);
+    }
+
+    // A config file, because on Windows dotnet restore read an address given as a second --source
+    // as a path.
+    private static void WriteSources(string path, string packageSource)
+    {
+        var configuration = new XElement(
+            "configuration",
+            new XElement(
+                "packageSources",
+                new XElement("clear"),
+                Source("release", packageSource),
+                Source("nuget.org", PublicSource)),
+            // The package under test can then come from nowhere but the folder.
+            new XElement(
+                "packageSourceMapping", Mapping("release", PackageId), Mapping("nuget.org", "*")));
+
+        new XDocument(configuration).Save(path);
+
+        static XElement Source(string key, string value) =>
+            new("add", new XAttribute("key", key), new XAttribute("value", value));
+
+        static XElement Mapping(string key, string pattern) =>
+            new(
+                "packageSource",
+                new XAttribute("key", key),
+                new XElement("package", new XAttribute("pattern", pattern)));
     }
 
     private static int Dotnet(string[] arguments, List<string>? capturedOutput) =>
