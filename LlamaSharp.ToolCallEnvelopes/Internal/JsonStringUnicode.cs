@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -63,30 +64,24 @@ internal static class JsonStringUnicode
             return text;
 
         var shown = new StringBuilder();
-        var start = 0;
-        for (; half >= 0; start = half + 1, half = IndexOfUnpairedSurrogate(text, start))
-            shown.Append(text, start, half - start).Append($"\\u{(int)text[half]:X4}");
+        var rest = text.AsSpan();
+        for (; half >= 0; half = IndexOfUnpairedSurrogate(rest))
+        {
+            shown.Append(rest[..half]).Append($"\\u{(int)rest[half]:X4}");
+            rest = rest[(half + 1)..];
+        }
 
-        return shown.Append(text, start, text.Length - start).ToString();
+        return shown.Append(rest).ToString();
     }
 
-    internal static int IndexOfUnpairedSurrogate(string text, int start = 0)
+    internal static int IndexOfUnpairedSurrogate(ReadOnlySpan<char> text)
     {
-        for (var index = start; index < text.Length; index++)
+        var index = 0;
+        while (index < text.Length)
         {
-            var character = text[index];
-            if (!char.IsSurrogate(character))
-                continue;
-
-            if (char.IsHighSurrogate(character)
-                && index + 1 < text.Length
-                && char.IsLowSurrogate(text[index + 1]))
-            {
-                index++;
-                continue;
-            }
-
-            return index;
+            if (Rune.DecodeFromUtf16(text[index..], out _, out var taken) != OperationStatus.Done)
+                return index;
+            index += taken;
         }
 
         return -1;

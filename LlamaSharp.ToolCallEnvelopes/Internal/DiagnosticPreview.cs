@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
@@ -8,15 +9,13 @@ internal static class DiagnosticPreview
     internal static string Create(string payload, int maximum)
     {
         var escaped = new StringBuilder(Math.Min(payload.Length, maximum));
-        for (var index = 0; index < payload.Length; index++)
+        var index = 0;
+        while (index < payload.Length)
         {
             var character = payload[index];
-            var startsPair = char.IsHighSurrogate(character)
-                && index + 1 < payload.Length
-                && char.IsLowSurrogate(payload[index + 1]);
-            var endsPair = char.IsLowSurrogate(character)
-                && index > 0
-                && char.IsHighSurrogate(payload[index - 1]);
+            // A surrogate without its other half decodes to nothing and takes one character.
+            var whole = Rune.DecodeFromUtf16(payload.AsSpan(index), out _, out var taken)
+                == OperationStatus.Done;
             var replacement = character switch
             {
                 '\b' => "\\b",
@@ -24,19 +23,19 @@ internal static class DiagnosticPreview
                 '\n' => "\\n",
                 '\r' => "\\r",
                 '\t' => "\\t",
-                _ when char.IsControl(character)
-                       || char.IsSurrogate(character) && !startsPair && !endsPair =>
+                _ when char.IsControl(character) || !whole =>
                     $"\\u{(int)character:X4}",
                 _ => null,
             };
-            // A surrogate pair is kept whole, so its high half needs room for both.
-            var required = replacement?.Length ?? (startsPair ? 2 : 1);
+            // A surrogate pair is taken whole, so it needs room for both halves.
+            var required = replacement?.Length ?? taken;
             if (escaped.Length + required > maximum)
                 break;
             if (replacement is null)
-                escaped.Append(character);
+                escaped.Append(payload, index, taken);
             else
                 escaped.Append(replacement);
+            index += taken;
         }
 
         return escaped.ToString();
