@@ -29,7 +29,7 @@ internal abstract class LlamaSharpPatternMatcher
 
     private LlamaSharpPatternMatcher(bool canBeEmpty) => CanBeEmpty = canBeEmpty;
 
-    private bool CanBeEmpty { get; }
+    public bool CanBeEmpty { get; }
 
     public bool IsMatch(string text, CancellationToken cancellationToken = default)
     {

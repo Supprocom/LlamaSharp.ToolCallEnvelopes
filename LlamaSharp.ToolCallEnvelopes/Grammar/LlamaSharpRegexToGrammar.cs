@@ -45,6 +45,11 @@ public static class LlamaSharpRegexToGrammar
     // with LLamaSharp 0.27.0, it loads 527 levels and not 547.
     private const int LlamaNestingLimit = 500;
 
+    // It also calls itself along the optional copies of a part that can match
+    // nothing. On the same thread (?:){0,N} loads at N = 1983 and not at 1999.
+    // Such counts inside each other did not add up.
+    private const int LlamaEmptyCopyLimit = 500;
+
     /// <summary>
     /// Attempts to convert <paramref name="pattern"/> to a GBNF body
     /// matching the same language surrounded by JSON string delimiters.
@@ -147,8 +152,11 @@ public static class LlamaSharpRegexToGrammar
         // Whether llama.cpp gets no element from the branch read last.
         private bool _writesNothing;
 
-        private void CountRepetition(bool empty, long inside, int lower, int upper, bool open)
+        private void CountRepetition(
+            bool empty, bool canBeEmpty, long inside, int lower, int upper, bool open)
         {
+            if (canBeEmpty && !open && upper - lower > LlamaEmptyCopyLimit)
+                Loads = false;
             // Without an end, a group that writes nothing is left recursion to
             // llama.cpp, which it does not load either.
             if (open && empty)
@@ -219,9 +227,9 @@ public static class LlamaSharpRegexToGrammar
             var c = _src[_pos];
             switch (c)
             {
-                case '?': _pos++; CountRepetition(empty, inside, 0, 1, false); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, 1); return "?";
-                case '*': _pos++; CountRepetition(empty, inside, 0, 0, true); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, null); return "*";
-                case '+': _pos++; CountRepetition(empty, inside, 1, 1, true); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 1, null); return "+";
+                case '?': _pos++; CountRepetition(empty, matcher.CanBeEmpty, inside, 0, 1, false); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, 1); return "?";
+                case '*': _pos++; CountRepetition(empty, matcher.CanBeEmpty, inside, 0, 0, true); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 0, null); return "*";
+                case '+': _pos++; CountRepetition(empty, matcher.CanBeEmpty, inside, 1, 1, true); matcher = new LlamaSharpPatternMatcher.Repeat(matcher, 1, null); return "+";
                 case '{':
                     _pos++;
                     var numsStart = _pos;
@@ -230,7 +238,7 @@ public static class LlamaSharpRegexToGrammar
                     var written = _src.Slice(numsStart, _pos - numsStart);
                     if (!TryParseQuantifier(written, out var quantifier, out var lower, out var upper, out var open))
                         throw new ConversionFailed();
-                    CountRepetition(empty, inside, lower, upper, open);
+                    CountRepetition(empty, matcher.CanBeEmpty, inside, lower, upper, open);
                     Repetitions += upper;
                     matcher = new LlamaSharpPatternMatcher.Repeat(matcher, lower, open ? null : upper);
                     _pos++; // consume '}'

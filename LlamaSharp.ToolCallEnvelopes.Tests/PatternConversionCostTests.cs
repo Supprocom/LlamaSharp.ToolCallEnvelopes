@@ -58,4 +58,24 @@ public sealed class PatternConversionCostTests
             .Any(entry => entry.EndsWith("/pattern", StringComparison.Ordinal))
             .Should().Be(!written);
     }
+
+    // llama.cpp follows optional copies of a part that can match nothing one
+    // into the next, and ends the process when the stack runs out.
+    [TestCase("(?:){0,500}", true)]
+    [TestCase("(?:){0,501}", false)]
+    [TestCase("(?:){0,1999}", false)]
+    [TestCase("(?:a{0}){0,501}", false)]
+    [TestCase("(?:(?:){0,1990})*", false)]
+    [TestCase("(?:){999,1999}", false)]
+    [TestCase("(?:){1999}", true)]
+    [TestCase("a{0,1999}", true)]
+    public void EmptyCopiesLlamaCannotLoad_AreNotWritten(string pattern, bool written)
+    {
+        var schema = """{"type":"object","properties":{"v":{"type":"string","pattern":"P"}}}"""
+            .Replace("P", pattern, StringComparison.Ordinal);
+
+        SafetyTestSupport.Unsupported(schema)
+            .Any(entry => entry.EndsWith("/pattern", StringComparison.Ordinal))
+            .Should().Be(!written);
+    }
 }
