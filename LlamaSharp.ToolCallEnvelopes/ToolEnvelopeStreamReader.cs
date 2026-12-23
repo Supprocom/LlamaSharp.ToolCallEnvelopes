@@ -45,9 +45,6 @@ public sealed class ToolEnvelopeStreamReader
             "A model stream fragment cannot be null. Yield non-null newly generated text; an empty "
             + "string is accepted when the adapter cannot avoid an empty fragment.");
         EnsureOpen();
-        if (fragment.Length == 0)
-            return Array.Empty<ToolEnvelopeStreamUpdate>();
-
         if (_raw.Length + fragment.Length > _turn.Plan.Options.Limits.MaxEnvelopeCharacters)
         {
             throw Reject(_turn.Plan.Error(
@@ -127,22 +124,19 @@ public sealed class ToolEnvelopeStreamReader
 
     private IReadOnlyList<ToolEnvelopeStreamUpdate> FeedString(bool isRefusal)
     {
-        if (_stringIndex < 0 || _stringIndex >= _raw.Length)
-            return Array.Empty<ToolEnvelopeStreamUpdate>();
-
         var decoded = new StringBuilder();
         while (_stringIndex < _raw.Length)
         {
             var character = _raw[_stringIndex++];
             if (_unicodeDigits > 0)
             {
-                if (!TryHex(character, out var value))
+                if (!char.IsAsciiHexDigit(character))
                 {
                     throw RejectMalformedString(
                         "A Unicode escape contains a non-hexadecimal character.");
                 }
 
-                _unicodeValue = (_unicodeValue << 4) | value;
+                _unicodeValue = (_unicodeValue << 4) | Uri.FromHex(character);
                 _unicodeDigits--;
                 if (_unicodeDigits == 0)
                     AppendUnicode(decoded, (char)_unicodeValue);
@@ -163,7 +157,7 @@ public sealed class ToolEnvelopeStreamReader
                     case 'r': AppendUnicode(decoded, '\r'); break;
                     case 't': AppendUnicode(decoded, '\t'); break;
                     case 'u':
-                        _unicodeDigits = 4;
+                        _unicodeDigits = JsonStringUnicode.UnicodeEscapeDigits;
                         _unicodeValue = 0;
                         break;
                     default:
@@ -191,16 +185,13 @@ public sealed class ToolEnvelopeStreamReader
                 break;
             }
 
-            if (character < 0x20)
+            if (JsonStringUnicode.IsControlCharacter(character))
             {
                 throw RejectMalformedString(
                     "A JSON string contains an unescaped control character.");
             }
 
-            if (_pendingHighSurrogate is not null || char.IsSurrogate(character))
-                AppendUnicode(decoded, character);
-            else
-                decoded.Append(character);
+            AppendUnicode(decoded, character);
         }
 
         if (decoded.Length == 0)
@@ -364,12 +355,6 @@ public sealed class ToolEnvelopeStreamReader
                 return true;
             }
 
-            if (character == '\\' || character < 0x20)
-            {
-                complete = true;
-                return false;
-            }
-
             text.Append(character);
             // No longer name is one of the three, so the rest of it need not be read.
             if (text.Length > LongestRootName)
@@ -386,18 +371,6 @@ public sealed class ToolEnvelopeStreamReader
     {
         while (index < raw.Length && raw[index] is ' ' or '\t' or '\r' or '\n')
             index++;
-    }
-
-    private static bool TryHex(char character, out int value)
-    {
-        value = character switch
-        {
-            >= '0' and <= '9' => character - '0',
-            >= 'a' and <= 'f' => character - 'a' + 10,
-            >= 'A' and <= 'F' => character - 'A' + 10,
-            _ => -1,
-        };
-        return value >= 0;
     }
 
     private enum ProjectionKind

@@ -50,6 +50,16 @@ public sealed class DeepAnnotationTests
         plan!.Metrics.ToolCount.Should().Be(1);
     }
 
+    [Test]
+    public void Parse_TakesAnAnnotationNestedThreeHundredDeep()
+    {
+        var json = Head + new string('[', 300) + new string(']', 300) + Tail;
+
+        var plan = TestCatalog.Plan(tools: [ToolDefinition.Parse("t", "Test.", json)]);
+
+        plan.Metrics.ToolCount.Should().Be(1);
+    }
+
     // Pins the canonical bytes: unsorted names, a repeated name, Unicode and empty containers.
     [Test]
     public void Fingerprint_OfAnAnnotatedSchemaIsUnchanged()

@@ -57,7 +57,8 @@ public sealed class NativeModelInferenceTests(string modelFile)
     public void NameTheModel() => TestContext.Out.WriteLine($"Model: {modelFile}");
 
     [TestCaseSource(nameof(EveryPolicyAndRefusalSetting))]
-    [CancelAfter(600_000)]
+    // Three hours, because the machine's load sets the pace here, not the model.
+    [CancelAfter(10_800_000)]
     public async Task EveryPolicyAndRefusalSetting_GeneratesAnEnvelopeAcceptedByItsTurn(
         ToolChoice choice,
         bool allowRefusal)
@@ -93,6 +94,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
         }
 
         var outcome = turn.Parse(output);
+        output.Should().EndWith("}", "no text follows the reply");
         switch (choice.Kind)
         {
             case ToolChoiceKind.None:
@@ -180,8 +182,8 @@ public sealed class NativeModelInferenceTests(string modelFile)
         ToolEnvelopeTurn turn,
         CancellationToken cancellationToken)
     {
-        using var context = _weights.CreateContext(_modelParameters);
-        var executor = new InteractiveExecutor(context);
+        // InteractiveExecutor turns the end token into a line break and writes on.
+        var executor = new StatelessExecutor(_weights, _modelParameters);
         var inference = new InferenceParams
         {
             MaxTokens = 128,

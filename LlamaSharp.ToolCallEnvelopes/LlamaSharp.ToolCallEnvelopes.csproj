@@ -5,29 +5,19 @@
     <PackageId>Supprocom.LlamaSharp.ToolCallEnvelopes</PackageId>
     <AssemblyName>LlamaSharp.ToolCallEnvelopes</AssemblyName>
     <RootNamespace>LlamaSharp.ToolCallEnvelopes</RootNamespace>
-    <Version>0.2.6</Version>
+    <Version>0.2.7</Version>
     <Authors>mkn8rn</Authors>
     <Title>LlamaSharp Tool Call Envelopes</Title>
     <PackageLicenseFile>PACKAGE-LICENSE.txt</PackageLicenseFile>
     <Description>Commercial or AGPL-3.0. Reliable LlamaSharp tool calling with a compiled JSON contract, manual turns, and managed orchestration.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
-    <PackageReleaseNotes>Security update, with more fixes. Please update.
-- A $ref with percent-encoded characters finds the definition it names. Before, arguments could be checked against another definition when both names existed.
-- Compile stops as soon as a catalog is over MaxCatalogPromptCharacters. Before, a small catalog with many references could keep it busy for a very long time.
-- Compile ends quickly on a refused schema whose nested $defs refer to each other. Before, each level doubled the work.
-- Fixed values in the prompt, and rejected replies in the repair prompt, no longer carry chat markers such as &lt;|im_end|&gt; literally.
-- New option SpecialTokens: pass the special tokens of your model, and text from tools can no longer contain them in the prompt, for example [INST]. Without the option, such text still gets through.
-- A reply that arrives in very small pieces no longer slows down when it starts with many spaces or a long unknown name.
-- The model can no longer write whole numbers beyond the .NET decimal range, which were always refused.
-- A repeated argument gives the error code DuplicateProperty, as documented. Before, it was SchemaViolation. Check this if your code reads that code.
-- Counts such as "maxLength": 5.0 or 1e1 are accepted.
-- Fixed values that contain the line separators U+2028, U+2029 or U+0085 can be written by the model.
-- The prompt is the same on Windows and Linux.
-- The message of a refused catalog lists every problem, not only the first eight. For a schema whose problem locations are longer than MaxToolSchemaCharacters, it lists the first ones and says there are more.
-- When reading and closing a model stream both fail, the message names both.
-- When you cancel a run and a tool or observer answers with another exception, the run ends with OperationCanceledException, as documented, and holds that exception. Before, it returned a failure.
-- When a tool, the observer or the model throws an exception whose message can't be read, the run returns a failure that holds it. Before, reading the message threw out of the run.
+    <PackageReleaseNotes>- A parameter may be null: "type": ["integer", "null"], or another supported type with "null". The model then writes a value or null. The arguments object itself cannot be null.
+- An enum of texts without "type" compiles, which is how .NET's schema generator writes an enum sent as text.
+- The model can write property names and fixed values with emoji or other non-English characters as they are. Before, it could often write them only as \u escapes, or only as the schema spelled them.
+- When the observer stops a run and ending the model call then fails too, the message says so.
+- ToolDefinition.Parse no longer refuses a schema for being nested more than 256 levels deep.
+- Compile needs far less memory for an object with many properties that are all optional, and its grammar is much shorter. Before, thousands of them could end in an OutOfMemoryException when you had raised the limits.
 
 This version comes with version 4.0 of the Supprocom Commercial License.
 

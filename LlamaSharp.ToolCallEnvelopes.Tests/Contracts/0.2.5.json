@@ -1109,15 +1109,6 @@
       ]
     },
     {
-      "name": "type-list",
-      "tools": [
-        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"],"additionalProperties":false}}
-      ],
-      "diagnostics": [
-        {"code":"InvalidSchema","pointer":"/properties/v/type"}
-      ]
-    },
-    {
       "name": "unknown-type",
       "tools": [
         {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"int"}},"required":["v"],"additionalProperties":false}}

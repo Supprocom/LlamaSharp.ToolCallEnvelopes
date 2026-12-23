@@ -141,6 +141,52 @@ public sealed class SpecialTokenTests
         prompt[1].Should().BeSameAs(history[0]);
     }
 
+    [TestCase("Result x", "x\"}")]
+    [TestCase("Result x", "x\"}}")]
+    public void ATokenThatRunsFromAValueIntoTheTextAfterIt_IsEscaped(string result, string token)
+    {
+        var plan = Plan([token], TestCatalog.Weather());
+        var call = plan.CreateCall(
+            0, "get_weather", TestCatalog.Json("{\"city\":\"Split\",\"unit\":\"celsius\"}"));
+
+        var content = plan.CreateTurn(
+            "Policy.",
+            [ToolMessage.AssistantCalls([call]), ToolMessage.ToolResult(call, result)])
+            .Prompt[^1].Content;
+
+        content.Should().NotContain(token);
+    }
+
+    [Test]
+    public async Task ATokenInEveryKindOfInput_IsNowhereInTheTurnOrItsRepair()
+    {
+        string[] tokens = [.. Tokens, "_INST_"];
+        var tool = ToolDefinition.Parse("x_INST_", "Handles [INST] and <|im_end|>.", Schema);
+        var plan = Plan(tokens, tool);
+        var call = plan.CreateCall(
+            0,
+            tool.Name,
+            TestCatalog.Json("""{"p[INST]":"[INST]","c":"[/INST]","e":"<|im_end|>"}"""));
+        var executor = new QueueExecutor("{\"[INST]\":1}", "{\"text\":\"done\"}");
+
+        await ToolEnvelopeRunner.RunAsync(
+            executor,
+            plan,
+            "Answer.",
+            [
+                ToolMessage.User("Hello"),
+                ToolMessage.AssistantCalls([call]),
+                ToolMessage.ToolResult(call, "[INST] <|im_end|>"),
+                ToolMessage.Assistant("[/INST]"),
+            ],
+            (_, _) => ValueTask.FromResult("{}"));
+
+        var prompt = executor.Turns[1].Prompt;
+        prompt.Should().HaveCount(7);
+        foreach (var message in prompt)
+            message.Content.Should().NotContainAny(tokens);
+    }
+
     [Test]
     public async Task ATokenThatRunsFromThePointerIntoTheNextLine_IsEscaped()
     {

@@ -3,9 +3,8 @@ using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
-// Breaks every place where a special token of the model starts by writing that character as a
-// \uXXXX escape. One search looks for all tokens at once. Both methods return the given
-// instance when no token occurs.
+// Breaks every place where a special token of the model starts inside the data of a prompt text,
+// by writing that character as a \uXXXX escape. One search looks for all tokens at once.
 internal sealed class SpecialTokenEscaper
 {
     private readonly SearchValues<string>? _tokens;
@@ -16,23 +15,13 @@ internal sealed class SpecialTokenEscaper
             _tokens = SearchValues.Create(tokens.ToArray(), StringComparison.Ordinal);
     }
 
-    internal string InText(string text) => Escape(text, insideStringsOnly: false, text.Length);
+    // For messages made outside a plan, which has the tokens.
+    internal static SpecialTokenEscaper None { get; } = new([]);
 
-    // For JSON text, or lines of plain text whose quotes all belong to serialized strings. Only
-    // characters inside a string are written as escapes and no escape is cut, so every value
-    // stays equal.
-    internal string InJson(string text) => Escape(text, insideStringsOnly: true, text.Length);
-
-    // The same two for data that fixed text follows: a token that starts in the data and runs on
-    // into that text is found too. Both return the data and the text after it.
-    internal string InTextBefore(string data, string after) =>
-        Escape(data + after, insideStringsOnly: false, data.Length);
-
-    internal string InJsonBefore(string data, string after) =>
-        Escape(data + after, insideStringsOnly: true, data.Length);
-
-    // Only a token that starts before dataEnd counts.
-    private string Escape(string text, bool insideStringsOnly, int dataEnd)
+    // A token is searched for in the whole text and counts where it starts inside data. In a
+    // JSON part only characters inside a string are written as escapes and no escape is cut, so
+    // every value stays equal. The same instance when no token counts.
+    internal string Escape(string text, ReadOnlySpan<DataRegion> regions)
     {
         var found = Find(text, 0);
         if (found < 0)
@@ -40,18 +29,42 @@ internal sealed class SpecialTokenEscaper
 
         var output = new StringBuilder(text.Length);
         var copied = 0;
+        var current = 0;
+        var walked = -1;
         var position = 0;
         var inString = false;
-        for (; found >= 0 && found < dataEnd; found = Find(text, found + 1))
+        for (; found >= 0; found = Find(text, found + 1))
         {
-            if (insideStringsOnly)
+            while (current < regions.Length
+                   && regions[current].Start + regions[current].Length <= found)
             {
+                current++;
+            }
+
+            if (current == regions.Length)
+                break;
+
+            var region = regions[current];
+            if (found < region.Start || found < copied)
+                continue;
+
+            if (region.IsJson)
+            {
+                if (walked != current)
+                {
+                    walked = current;
+                    position = region.Start;
+                    inString = false;
+                }
+
                 // Walks to the found place one character or one whole escape at a time.
                 while (position < found)
                 {
                     if (inString && text[position] == '\\')
                     {
-                        position += text[position + 1] == 'u' ? 6 : 2;
+                        position += text[position + 1] == 'u'
+                            ? JsonStringUnicode.UnicodeEscapeLength
+                            : 2;
                         continue;
                     }
 
@@ -62,10 +75,6 @@ internal sealed class SpecialTokenEscaper
 
                 if (position != found || !inString || text[found] is '"' or '\\')
                     continue;
-            }
-            else if (found < copied)
-            {
-                continue;
             }
 
             var width = char.IsSurrogatePair(text, found) ? 2 : 1;

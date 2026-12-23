@@ -85,7 +85,7 @@ public sealed partial class ToolDefinition
             {
                 AllowTrailingCommas = false,
                 CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = 256,
+                MaxDepth = int.MaxValue,
             });
 
             return Create(name, description, document.RootElement);

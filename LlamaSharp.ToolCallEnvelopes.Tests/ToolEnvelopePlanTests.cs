@@ -212,10 +212,7 @@ public sealed class ToolEnvelopePlanTests
     public void CreateTurn_RejectsSystemHistoryAndOversizedOrForeignToolHistory()
     {
         var plan = TestCatalog.Plan();
-        var systemFactory = typeof(ToolMessage).GetMethod(
-            "System",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        var system = (ToolMessage)systemFactory.Invoke(null, ["Competing policy."])!;
+        var system = plan.CreateTurn("Competing policy.", []).Prompt[0];
         var systemAct = () => plan.CreateTurn("Policy.", [system]);
 
         var foreignPlan = TestCatalog.Plan(tools: [TestCatalog.Search()]);

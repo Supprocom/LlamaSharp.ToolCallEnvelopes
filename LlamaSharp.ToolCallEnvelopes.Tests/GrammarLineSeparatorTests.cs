@@ -11,7 +11,7 @@ public sealed class GrammarLineSeparatorTests
         var value = $"a{separator}b";
         var turn = Turn(keyword, value);
 
-        turn.Grammar.Should().Contain($"\"\\\"{value}\\\"\"");
+        turn.Grammar.Should().Contain($"\"{separator}\"");
         turn.Grammar.Should().EndWith("\n");
         turn.Grammar[..^1].Split('\n').Should().OnlyContain(line => line.Contains(" ::= "));
         turn.TryParse(TestCatalog.ToolRequest("separate", $"{{\"v\":\"{value}\"}}"), out _, out _)

@@ -263,23 +263,24 @@ public sealed class ToolEnvelopePlan
             variant.OutputContract);
         var prompt = new List<ToolMessage>(messages.Count + (repair is null ? 1 : 3))
         {
-            ToolMessage.System(system),
+            ToolMessage.System(system, _escaper),
         };
-        prompt.AddRange(messages.Select(WithoutSpecialTokens));
+        prompt.AddRange(messages.Select(message => message.For(_escaper)));
 
         if (repair is not null)
         {
-            prompt.Add(ToolMessage.RawAssistant(_escaper.InText(
-                CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview))));
-            // Built from the end, so that each search sees all that follows its data.
-            var message = _escaper.InJsonBefore(
-                CanonicalJson.SerializeString(CreateDiagnosticPreview(repair.Error.Message)),
-                "\nEND_RETRY_DATA\nReturn one new object that follows OUTPUT_CONTRACT.");
-            var pointer = _escaper.InTextBefore(
-                CanonicalJson.EscapeForPrompt(CreateDiagnosticPreview(repair.Error.JsonPointer)),
-                "\nmessage=" + message);
-            prompt.Add(ToolMessage.PackageUser(
-                $"RETRY_DATA\nerror_code={repair.Error.Code}\njson_pointer={pointer}"));
+            var rejected = new PromptText.Writer();
+            rejected.Write($"{new PlainData(repair.InvalidOutputPreview)}");
+            prompt.Add(ToolMessage.RawAssistant(rejected.Finish(), _escaper));
+
+            var pointer = CreateDiagnosticPreview(repair.Error.JsonPointer);
+            var retry = new PromptText.Writer();
+            retry.Write(
+                $"RETRY_DATA\nerror_code={repair.Error.Code}\n"
+                + $"json_pointer={new PlainData(pointer)}\n"
+                + $"message={CreateDiagnosticPreview(repair.Error.Message)}\n"
+                + $"END_RETRY_DATA\nReturn one new object that follows OUTPUT_CONTRACT.");
+            prompt.Add(ToolMessage.PackageUser(retry.Finish(), _escaper));
         }
 
         var readOnlyPrompt = prompt.AsReadOnly();
@@ -290,19 +291,6 @@ public sealed class ToolEnvelopePlan
             new ToolEnvelopeTurnMetrics(
                 readOnlyPrompt.Sum(message => message.Content.Length),
                 variant.Grammar.Length));
-    }
-
-    // Assistant and tool messages are canonical JSON that quotes data, and repair messages may
-    // have been written by another plan. The caller's own user text stays as written.
-    private ToolMessage WithoutSpecialTokens(ToolMessage message)
-    {
-        if (message.Role == ToolMessageRole.User && !message.IsRepairText)
-            return message;
-
-        var content = message.IsRepairText
-            ? _escaper.InText(message.Content)
-            : _escaper.InJson(message.Content);
-        return ReferenceEquals(content, message.Content) ? message : message.WithContent(content);
     }
 
     private void ValidateHistory(IReadOnlyList<ToolMessage> messages)

@@ -22,22 +22,23 @@ public enum ToolMessageRole
 public sealed class ToolMessage
 {
     private static readonly IReadOnlyList<ToolCall> NoCalls = Array.Empty<ToolCall>();
+    private readonly PromptText _source;
     private readonly string? _toolResultContent;
 
     private ToolMessage(
         ToolMessageRole role,
-        string content,
+        PromptText source,
+        SpecialTokenEscaper tokens,
         IReadOnlyList<ToolCall>? calls = null,
         ToolCall? answeredCall = null,
-        string? toolResultContent = null,
-        bool isRepairText = false)
+        string? toolResultContent = null)
     {
         Role = role;
-        Content = content;
+        _source = source;
+        Content = source.For(tokens);
         Calls = calls ?? NoCalls;
         AnsweredCall = answeredCall;
         _toolResultContent = toolResultContent;
-        IsRepairText = isRepairText;
     }
 
     /// <summary>The chat-template role.</summary>
@@ -52,27 +53,36 @@ public sealed class ToolMessage
     /// <summary>The call answered by a tool-result message.</summary>
     public ToolCall? AnsweredCall { get; }
 
-    // A repair message quotes the rejected reply in plain text, not only in JSON strings.
-    internal bool IsRepairText { get; }
-
     internal string ToolResultContent =>
         _toolResultContent
         ?? throw new UnreachableException("A message that answers a call keeps the result text.");
 
-    internal ToolMessage WithContent(string content) =>
-        new(Role, content, Calls, AnsweredCall, _toolResultContent, IsRepairText);
+    // This message as a plan with these tokens sends it: the same message when its content
+    // would not differ.
+    internal ToolMessage For(SpecialTokenEscaper tokens)
+    {
+        var message = new ToolMessage(
+            Role, _source, tokens, Calls, AnsweredCall, _toolResultContent);
+        return string.Equals(message.Content, Content, StringComparison.Ordinal) ? this : message;
+    }
 
     /// <summary>Creates one user message.</summary>
-    public static ToolMessage User(string text) =>
-        new(ToolMessageRole.User, RequireText(text, nameof(text)));
+    public static ToolMessage User(string text)
+    {
+        RequireText(text, nameof(text));
+        var content = new PromptText.Writer();
+        content.Write($"{new CallerText(text)}");
+        return new ToolMessage(ToolMessageRole.User, content.Finish(), SpecialTokenEscaper.None);
+    }
 
     /// <summary>Creates canonical history for a completed assistant answer.</summary>
     public static ToolMessage Assistant(string text)
     {
         RequireText(text, nameof(text));
+        var content = new PromptText.Writer();
+        content.Write($$"""{"text":{{text}}}""");
         return new ToolMessage(
-            ToolMessageRole.Assistant,
-            CanonicalJson.SerializeAssistantMessage(text));
+            ToolMessageRole.Assistant, content.Finish(), SpecialTokenEscaper.None);
     }
 
     /// <summary>Creates canonical history for a validated assistant tool request.</summary>
@@ -111,11 +121,21 @@ public sealed class ToolMessage
             }
         }
 
-        var readOnly = Array.AsReadOnly(copy);
+        var content = new PromptText.Writer();
+        content.Write($$"""{"tool_calls":[""");
+        foreach (var call in copy)
+        {
+            if (call.Index > 0)
+                content.Write($",");
+            content.Write($$"""{"name":{{call.Name}},"arguments":{{call.Arguments}}}""");
+        }
+
+        content.Write($"]}}");
         return new ToolMessage(
             ToolMessageRole.Assistant,
-            CanonicalJson.SerializeToolRequest(readOnly),
-            readOnly);
+            content.Finish(),
+            SpecialTokenEscaper.None,
+            Array.AsReadOnly(copy));
     }
 
     /// <summary>Creates canonical history for the result of one validated call.</summary>
@@ -131,26 +151,33 @@ public sealed class ToolMessage
             nameof(content),
             "Tool-result content cannot be null because the next prompt needs an explicit result. "
             + "Use an empty string only when an intentionally empty result is meaningful.");
+        var message = new PromptText.Writer();
+        message.Write(
+            $$$"""{"tool_result":{"call_index":{{{call.Index}}},"name":{{{call.Name}}},"content":{{{content}}}}}""");
         return new ToolMessage(
             ToolMessageRole.Tool,
-            CanonicalJson.SerializeToolResult(call, content),
+            message.Finish(),
+            SpecialTokenEscaper.None,
             answeredCall: call,
             toolResultContent: content);
     }
 
-    internal static ToolMessage System(string content) =>
-        new(ToolMessageRole.System, content);
+    internal static ToolMessage System(PromptText content, SpecialTokenEscaper tokens) =>
+        new(ToolMessageRole.System, content, tokens);
 
-    internal static ToolMessage RawAssistant(string content) =>
-        new(ToolMessageRole.Assistant, content, isRepairText: true);
+    internal static ToolMessage RawAssistant(PromptText content, SpecialTokenEscaper tokens) =>
+        new(ToolMessageRole.Assistant, content, tokens);
 
-    internal static ToolMessage AssistantRefusal(string reason) =>
-        new(
-            ToolMessageRole.Assistant,
-            CanonicalJson.SerializeRefusal(reason));
+    internal static ToolMessage AssistantRefusal(string reason)
+    {
+        var content = new PromptText.Writer();
+        content.Write($$"""{"refusal":{{reason}}}""");
+        return new ToolMessage(
+            ToolMessageRole.Assistant, content.Finish(), SpecialTokenEscaper.None);
+    }
 
-    internal static ToolMessage PackageUser(string content) =>
-        new(ToolMessageRole.User, content, isRepairText: true);
+    internal static ToolMessage PackageUser(PromptText content, SpecialTokenEscaper tokens) =>
+        new(ToolMessageRole.User, content, tokens);
 
     private static string RequireText(string text, string parameterName)
     {

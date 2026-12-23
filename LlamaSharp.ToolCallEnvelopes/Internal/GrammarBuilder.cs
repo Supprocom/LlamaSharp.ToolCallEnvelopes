@@ -1,11 +1,15 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class GrammarBuilder
 {
+    // The shortest negative decimal that the number rules write.
+    internal const string ShortestNegativeDecimal = "-0.0";
+
     internal static string Build(
         ToolChoice choice,
         IReadOnlyList<CompiledTool> tools,
@@ -21,8 +25,8 @@ internal static class GrammarBuilder
         private readonly IReadOnlyList<CompiledTool> _tools;
         private readonly ToolEnvelopePlanOptions _options;
         private readonly List<(string Name, string Body)> _rules = [];
-        private readonly HashSet<string> _ruleNames = new(StringComparer.Ordinal);
         private readonly Dictionary<(int ToolIndex, int NodeId), string> _schemaRules = [];
+        private readonly Dictionary<string, string> _nameRules = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Atom, int Maximum), string> _atMostRules = [];
         private readonly Dictionary<(string Atom, int Power), string> _exactPowerRules = [];
         private bool _usesJsonCharacter;
@@ -61,10 +65,7 @@ internal static class GrammarBuilder
                         "assistant-character"));
             }
 
-            if (selectedTools.Count > 0
-                && (_choice.Kind is ToolChoiceKind.Auto
-                    or ToolChoiceKind.Required
-                    or ToolChoiceKind.Named))
+            if (selectedTools.Count > 0)
             {
                 rootAlternatives.Add("tool-request");
                 AddToolRequest(selectedTools);
@@ -84,16 +85,6 @@ internal static class GrammarBuilder
                         1,
                         _options.Limits.MaxRefusalCharacters,
                         "refusal-character"));
-            }
-
-            if (rootAlternatives.Count == 0)
-            {
-                throw new InvalidOperationException(
-                    $"The compiled turn has no legal output branch for choice '{_choice}', "
-                    + $"{_tools.Count} catalog tool(s), and AllowRefusal={_options.AllowRefusal}. "
-                    + "This indicates a package defect because plan validation must reject an "
-                    + "impossible policy before grammar construction. Do not start inference; "
-                    + "report the plan options and catalog to the package maintainer.");
             }
 
             AddSharedRules();
@@ -221,14 +212,13 @@ internal static class GrammarBuilder
             _schemaRules[key] = name;
 
             var body = schema.Constant is { } constant
-                ? Terminal(constant.GetRawText())
+                ? Literal(constant)
                 : schema.EnumValues.Count > 0
                     ? string.Join(
                         " | ",
                         schema.EnumValues
-                            .Select(value => value.GetRawText())
-                            .Distinct(StringComparer.Ordinal)
-                            .Select(Terminal))
+                            .DistinctBy(value => value.GetRawText(), StringComparer.Ordinal)
+                            .Select(Literal))
                     : schema.Kind switch
                     {
                         SchemaKind.Object => BuildObject(toolIndex, schema),
@@ -246,6 +236,10 @@ internal static class GrammarBuilder
                             + "maintainer."),
                     };
 
+            // A const or an enum says itself whether null is one of its values.
+            if (schema.AllowsNull && schema.Constant is null && schema.EnumValues.Count == 0)
+                body += $" | {Terminal("null")}";
+
             AddRule(name, body);
             return name;
         }
@@ -254,9 +248,6 @@ internal static class GrammarBuilder
         {
             var required = schema.Properties.Where(property => property.IsRequired).ToArray();
             var optional = schema.Properties.Where(property => !property.IsRequired).ToArray();
-
-            if (required.Length == 0 && optional.Length == 0)
-                return $"{Terminal("{")} gap {Terminal("}")}";
 
             if (required.Length > 0)
             {
@@ -282,23 +273,38 @@ internal static class GrammarBuilder
                 return body.ToString();
             }
 
-            var alternatives = new List<string>
-            {
-                $"{Terminal("{")} gap {Terminal("}")}",
-            };
+            return BuildOptionalObject(toolIndex, schema.Id, optional);
+        }
 
-            for (var first = 0; first < optional.Length; first++)
+        // Each property that may come first is followed by runs of the later ones. A run of two,
+        // four, eight and so on is a rule that all alternatives share, so the grammar does not grow
+        // with the square of the number of properties. The runs are halved and not chained: llama.cpp
+        // refuses rules that are chained more than 256 levels deep.
+        private string BuildOptionalObject(int toolIndex, int nodeId, SchemaProperty[] optional)
+        {
+            var written = new string[optional.Length];
+            for (var index = 0; index < optional.Length; index++)
+                written[index] = Property(toolIndex, optional[index]);
+
+            for (var length = 2; length <= written.Length; length *= 2)
+            {
+                for (var start = length; start <= written.Length - length; start += length)
+                    AddRule(Run(start, length), $"{Run(start, length / 2)} {Run(start + (length / 2), length / 2)}");
+            }
+
+            var alternatives = new List<string> { $"{Terminal("{")} gap {Terminal("}")}" };
+            for (var first = 0; first < written.Length; first++)
             {
                 var body = new StringBuilder();
-                body.Append(Terminal("{")).Append(" gap ")
-                    .Append(Property(toolIndex, optional[first]));
-                for (var later = first + 1; later < optional.Length; later++)
+                body.Append(Terminal("{")).Append(" gap ").Append(written[first]);
+                var length = 1;
+                for (var next = first + 1; next < written.Length; next += length)
                 {
-                    body.Append(" ( gap ")
-                        .Append(Terminal(","))
-                        .Append(" gap ")
-                        .Append(Property(toolIndex, optional[later]))
-                        .Append(" )?");
+                    // The longest run that may start here and does not pass the last property.
+                    length = next & -next;
+                    while (length > written.Length - next)
+                        length /= 2;
+                    body.Append(' ').Append(Run(next, length));
                 }
 
                 body.Append(" gap ").Append(Terminal("}"));
@@ -306,6 +312,11 @@ internal static class GrammarBuilder
             }
 
             return string.Join(" | ", alternatives);
+
+            // The properties from start, each of which may be left out.
+            string Run(int start, int length) => length == 1
+                ? $"( gap {Terminal(",")} gap {written[start]} )?"
+                : $"t{toolIndex}-schema-{nodeId}-run-{start}-{length}";
         }
 
         private string BuildArray(int toolIndex, SchemaNode schema)
@@ -346,8 +357,24 @@ internal static class GrammarBuilder
         }
 
         private string Property(int toolIndex, SchemaProperty property) =>
-            $"{Terminal(CanonicalJson.SerializeString(property.Name))} gap {Terminal(":")} gap "
+            $"{PropertyName(property.Name)} gap {Terminal(":")} gap "
             + EnsureSchemaRule(toolIndex, property.Schema);
+
+        // An object writes a name in many places, so a name with choices gets a rule of its own.
+        private string PropertyName(string name)
+        {
+            if (_nameRules.TryGetValue(name, out var existing))
+                return existing;
+
+            var parts = QuotedText(name);
+            if (parts.Count == 1)
+                return parts[0];
+
+            var rule = $"property-name-{_nameRules.Count}";
+            _nameRules.Add(name, rule);
+            AddRule(rule, string.Join(" ", parts));
+            return rule;
+        }
 
         private string UseInteger()
         {
@@ -361,19 +388,7 @@ internal static class GrammarBuilder
             return "number-value";
         }
 
-        private void AddRule(string name, string body)
-        {
-            if (!_ruleNames.Add(name))
-            {
-                throw new InvalidOperationException(
-                    $"Grammar rule '{name}' was generated more than once. This indicates a "
-                    + "package defect in schema-rule or bounded-repetition naming. No grammar is "
-                    + "safe to attach; report the catalog and plan options to the package "
-                    + "maintainer.");
-            }
-
-            _rules.Add((name, body));
-        }
+        private void AddRule(string name, string body) => _rules.Add((name, body));
 
         private string QuotedString(int minimum, int maximum, string rulePrefix)
         {
@@ -416,7 +431,7 @@ internal static class GrammarBuilder
             _atMostRules.Add(key, name);
             var largestPower = HighestPowerOfTwo(maximum);
             var below = new List<string>();
-            for (var power = largestPower / 2; power >= 1; power /= 2)
+            for (var power = largestPower / 2; power > 0; power /= 2)
             {
                 below.Add($"( {ExactPower(atom, power, rulePrefix)} )?");
             }
@@ -436,7 +451,7 @@ internal static class GrammarBuilder
                 return string.Empty;
 
             var parts = new List<string>();
-            for (var power = HighestPowerOfTwo(count); power >= 1; power /= 2)
+            for (var power = HighestPowerOfTwo(count); power > 0; power /= 2)
             {
                 if ((count & power) != 0)
                     parts.Add(ExactPower(atom, power, rulePrefix));
@@ -531,6 +546,65 @@ internal static class GrammarBuilder
                        1,
                        fractionDigits,
                        $"{rulePrefix}-fraction");
+        }
+
+        // A const or enum value. The schema's own spelling is always accepted; a text with
+        // escapes or characters outside ASCII is accepted in the other spellings too.
+        private static string Literal(JsonElement value)
+        {
+            var written = value.GetRawText();
+            if (value.ValueKind != JsonValueKind.String
+                || written.All(character => char.IsAscii(character) && character != '\\'))
+            {
+                return Terminal(written);
+            }
+
+            var spellings = string.Join(" ", QuotedText(JsonStringUnicode.Text(value)));
+            return written.Contains('\\') && spellings != Terminal(written)
+                ? $"{spellings} | {Terminal(written)}"
+                : spellings;
+        }
+
+        // A given text as a JSON string, as the parts of a grammar sequence. Where JSON allows a
+        // character as it is and the serializer writes an escape, the model may write either,
+        // and the hex digits of the escape may be lowercase.
+        private static List<string> QuotedText(string text)
+        {
+            var parts = new List<string>();
+            var fixedText = new StringBuilder("\"");
+            foreach (var rune in text.EnumerateRunes())
+            {
+                var character = rune.ToString();
+                var escaped = JavaScriptEncoder.Default.Encode(character);
+                if (escaped == character)
+                {
+                    fixedText.Append(character);
+                    continue;
+                }
+
+                var spellings = new List<string>();
+                // A control character or a backslash cannot stand as it is.
+                if (rune.Value >= ' ' && rune.Value != '\\')
+                    spellings.Add(Terminal(rune.Value == '"' ? "\\\"" : character));
+                spellings.Add(Terminal(escaped));
+                var lowercase = escaped.ToLowerInvariant();
+                if (lowercase != escaped)
+                    spellings.Add(Terminal(lowercase));
+
+                if (spellings.Count == 1)
+                {
+                    fixedText.Append(escaped);
+                    continue;
+                }
+
+                if (fixedText.Length > 0)
+                    parts.Add(Terminal(fixedText.ToString()));
+                fixedText.Clear();
+                parts.Add($"( {string.Join(" | ", spellings)} )");
+            }
+
+            parts.Add(Terminal(fixedText.Append('"').ToString()));
+            return parts;
         }
 
         private static string Terminal(string value)

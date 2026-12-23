@@ -199,10 +199,11 @@ internal static class Program
     {
         if (call.Arguments.ValueKind == JsonValueKind.Object
             && call.Arguments.TryGetProperty(fieldName, out var value)
-            && value.ValueKind == JsonValueKind.String
-            && value.GetString() is { } text)
+            && value.ValueKind == JsonValueKind.String)
         {
-            return text;
+            return value.GetString()
+                ?? throw new UnreachableException(
+                    "JsonElement.GetString returns text for a JSON string.");
         }
 
         var observed = call.Arguments.ValueKind != JsonValueKind.Object
@@ -270,9 +271,6 @@ internal static class Program
 
         Console.WriteLine($"Downloading {ModelFileName}...");
         var temporaryPath = modelPath + ".download";
-        Directory.CreateDirectory(AppContext.BaseDirectory);
-        if (File.Exists(temporaryPath))
-            File.Delete(temporaryPath);
 
         using var http = new HttpClient
         {
@@ -341,8 +339,8 @@ internal static class Program
             ToolEnvelopeTurn turn,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            using var context = weights.CreateContext(modelParameters);
-            var executor = new InteractiveExecutor(context);
+            // InteractiveExecutor turns the end token into a line break and writes on.
+            var executor = new StatelessExecutor(weights, modelParameters);
             var grammar = new Grammar(turn.Grammar, "root");
             var inference = new InferenceParams
             {
