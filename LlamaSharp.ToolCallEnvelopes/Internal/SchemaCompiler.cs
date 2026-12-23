@@ -145,11 +145,15 @@ internal sealed class SchemaCompiler
                 _keywords.ValidateConstantAgainstEnumeration(constant, enumeration, pointer);
 
             var id = _nextNodeId++;
-            SchemaNode? node = kind switch
+            if (kind == SchemaKind.Array)
+            {
+                var array = CompileArray(schema, pointer, depth, id, description);
+                return array is null ? null : Keep(array, allowsNull, pointer);
+            }
+
+            SchemaNode node = kind switch
             {
                 SchemaKind.Object => CompileObject(
-                    schema, pointer, depth, id, description),
-                SchemaKind.Array => CompileArray(
                     schema, pointer, depth, id, description),
                 SchemaKind.String => CompileString(
                     schema, pointer, id, description, enumeration, constant, allowsNull),
@@ -171,18 +175,20 @@ internal sealed class SchemaCompiler
                     + "maintainer."),
             };
 
-            if (node is null)
-                return null;
-
-            if (allowsNull)
-                node = node with { AllowsNull = true };
-            _compiledByPointer[pointer] = node;
-            return node;
+            return Keep(node, allowsNull, pointer);
         }
         finally
         {
             _activePointers.Remove(pointer);
         }
+    }
+
+    private SchemaNode Keep(SchemaNode node, bool allowsNull, string pointer)
+    {
+        if (allowsNull)
+            node = node with { AllowsNull = true };
+        _compiledByPointer[pointer] = node;
+        return node;
     }
 
     private void CompileDefinitions(JsonElement schema, string pointer)
@@ -272,7 +278,7 @@ internal sealed class SchemaCompiler
             : resolved with { Description = description };
     }
 
-    private SchemaNode? CompileObject(
+    private SchemaNode CompileObject(
         JsonElement schema,
         string pointer,
         int depth,
