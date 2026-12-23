@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -476,13 +477,8 @@ internal static class GrammarBuilder
             return name;
         }
 
-        private static int HighestPowerOfTwo(int value)
-        {
-            var power = 1;
-            while (power <= value / 2)
-                power *= 2;
-            return power;
-        }
+        // For a positive value.
+        private static int HighestPowerOfTwo(int value) => 1 << BitOperations.Log2((uint)value);
 
         // The number check holds every value to the decimal range, so a whole part as long as
         // the largest decimal is written only up to it. A fraction may not follow the largest
