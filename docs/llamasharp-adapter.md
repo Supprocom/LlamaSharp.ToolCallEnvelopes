@@ -12,8 +12,7 @@ public sealed class LlamaSharpExecutor(
         ToolEnvelopeTurn turn,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        using var context = weights.CreateContext(modelParameters);
-        var executor = new InteractiveExecutor(context);
+        var executor = new StatelessExecutor(weights, modelParameters);
         var inference = new InferenceParams
         {
             MaxTokens = 256,
