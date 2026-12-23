@@ -3,6 +3,7 @@ namespace LlamaSharp.ToolCallEnvelopes;
 /// <summary>
 /// Structural and memory limits used while compiling and running a plan.
 /// </summary>
+[UnnecessaryGuardGuard.Configuration]
 public sealed record ToolEnvelopeLimits
 {
     /// <summary>Defaults intended for local models and constrained hosts.</summary>
@@ -70,6 +71,7 @@ public sealed record ToolEnvelopeLimits
 }
 
 /// <summary>Options that remain stable for the lifetime of a compiled plan.</summary>
+[UnnecessaryGuardGuard.Configuration]
 public sealed record ToolEnvelopePlanOptions
 {
     /// <summary>Whether a turn may return a refusal.</summary>

@@ -1,6 +1,7 @@
 namespace LlamaSharp.ToolCallEnvelopes;
 
 /// <summary>Control-flow options for the managed runner.</summary>
+[UnnecessaryGuardGuard.Configuration]
 public sealed record ToolRunOptions
 {
     /// <summary>The choice policy before the first successful tool batch.</summary>
