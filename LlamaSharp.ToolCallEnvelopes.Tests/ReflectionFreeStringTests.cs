@@ -49,9 +49,14 @@ public sealed class ReflectionFreeStringTests
         turn.Prompt[0].Content.Should()
             .Contain("tool \"t\": " + json)
             .And.Contain("arg $[" + json + "]:");
-        // The grammar quotes the JSON text once more, as a literal.
-        turn.Grammar.Should().Contain(
-            "\"" + json.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
+        // The grammar writes the name as the serializer does, and with every character that JSON
+        // allows as it is.
+        var direct = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        foreach (var name in new[] { json, direct })
+        {
+            var request = TestCatalog.ToolRequest("t", "{" + name + ":null}");
+            GrammarMatcher.Matches(turn.Grammar, "root", request).Should().BeTrue(name);
+        }
     }
 
     private static void AssertNamesWrittenAsReference(string[] names)

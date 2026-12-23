@@ -65,6 +65,32 @@ public sealed class NativeGrammarCompilationTests
     }
 
     [Test]
+    public void SpellingChoicesAndNull_CompileInLlamaCpp()
+    {
+        const string schema =
+            """
+            {
+              "type":"object",
+              "properties":{
+                "\ud83d\ude00 \u010d \"'":{"type":["string","null"]},
+                "pick":{"type":["string","null"],"enum":["\u000a\ud83d\ude00",null]},
+                "list":{"type":["array","null"],"items":{"type":["integer","null"]}}
+              },
+              "additionalProperties":false
+            }
+            """;
+        var turn = TestCatalog.Turn(
+            ToolChoice.Required,
+            tools: [ToolDefinition.Parse("spell", "Compiles.", schema)]);
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
+
+        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
+
+        chain.Count.Should().Be(1);
+        chain.GetName(0).Should().Contain("grammar");
+    }
+
+    [Test]
     public void LargeConfiguredBounds_CompileWithoutNativeRepetitionExpansion()
     {
         const string schema =

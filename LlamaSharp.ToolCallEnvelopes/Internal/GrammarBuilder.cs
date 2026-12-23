@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
@@ -25,6 +26,7 @@ internal static class GrammarBuilder
         private readonly ToolEnvelopePlanOptions _options;
         private readonly List<(string Name, string Body)> _rules = [];
         private readonly Dictionary<(int ToolIndex, int NodeId), string> _schemaRules = [];
+        private readonly Dictionary<string, string> _nameRules = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Atom, int Maximum), string> _atMostRules = [];
         private readonly Dictionary<(string Atom, int Power), string> _exactPowerRules = [];
         private bool _usesJsonCharacter;
@@ -210,14 +212,13 @@ internal static class GrammarBuilder
             _schemaRules[key] = name;
 
             var body = schema.Constant is { } constant
-                ? Terminal(constant.GetRawText())
+                ? Literal(constant)
                 : schema.EnumValues.Count > 0
                     ? string.Join(
                         " | ",
                         schema.EnumValues
-                            .Select(value => value.GetRawText())
-                            .Distinct(StringComparer.Ordinal)
-                            .Select(Terminal))
+                            .DistinctBy(value => value.GetRawText(), StringComparer.Ordinal)
+                            .Select(Literal))
                     : schema.Kind switch
                     {
                         SchemaKind.Object => BuildObject(toolIndex, schema),
@@ -336,8 +337,24 @@ internal static class GrammarBuilder
         }
 
         private string Property(int toolIndex, SchemaProperty property) =>
-            $"{Terminal(CanonicalJson.SerializeString(property.Name))} gap {Terminal(":")} gap "
+            $"{PropertyName(property.Name)} gap {Terminal(":")} gap "
             + EnsureSchemaRule(toolIndex, property.Schema);
+
+        // An object writes a name in many places, so a name with choices gets a rule of its own.
+        private string PropertyName(string name)
+        {
+            if (_nameRules.TryGetValue(name, out var existing))
+                return existing;
+
+            var parts = QuotedText(name);
+            if (parts.Count == 1)
+                return parts[0];
+
+            var rule = $"property-name-{_nameRules.Count}";
+            _nameRules.Add(name, rule);
+            AddRule(rule, string.Join(" ", parts));
+            return rule;
+        }
 
         private string UseInteger()
         {
@@ -509,6 +526,65 @@ internal static class GrammarBuilder
                        1,
                        fractionDigits,
                        $"{rulePrefix}-fraction");
+        }
+
+        // A const or enum value. The schema's own spelling is always accepted; a text with
+        // escapes or characters outside ASCII is accepted in the other spellings too.
+        private static string Literal(JsonElement value)
+        {
+            var written = value.GetRawText();
+            if (value.ValueKind != JsonValueKind.String
+                || written.All(character => char.IsAscii(character) && character != '\\'))
+            {
+                return Terminal(written);
+            }
+
+            var spellings = string.Join(" ", QuotedText(JsonStringUnicode.Text(value)));
+            return written.Contains('\\') && spellings != Terminal(written)
+                ? $"{spellings} | {Terminal(written)}"
+                : spellings;
+        }
+
+        // A given text as a JSON string, as the parts of a grammar sequence. Where JSON allows a
+        // character as it is and the serializer writes an escape, the model may write either,
+        // and the hex digits of the escape may be lowercase.
+        private static List<string> QuotedText(string text)
+        {
+            var parts = new List<string>();
+            var fixedText = new StringBuilder("\"");
+            foreach (var rune in text.EnumerateRunes())
+            {
+                var character = rune.ToString();
+                var escaped = JavaScriptEncoder.Default.Encode(character);
+                if (escaped == character)
+                {
+                    fixedText.Append(character);
+                    continue;
+                }
+
+                var spellings = new List<string>();
+                // A control character or a backslash cannot stand as it is.
+                if (rune.Value >= ' ' && rune.Value != '\\')
+                    spellings.Add(Terminal(rune.Value == '"' ? "\\\"" : character));
+                spellings.Add(Terminal(escaped));
+                var lowercase = escaped.ToLowerInvariant();
+                if (lowercase != escaped)
+                    spellings.Add(Terminal(lowercase));
+
+                if (spellings.Count == 1)
+                {
+                    fixedText.Append(escaped);
+                    continue;
+                }
+
+                if (fixedText.Length > 0)
+                    parts.Add(Terminal(fixedText.ToString()));
+                fixedText.Clear();
+                parts.Add($"( {string.Join(" | ", spellings)} )");
+            }
+
+            parts.Add(Terminal(fixedText.Append('"').ToString()));
+            return parts;
         }
 
         private static string Terminal(string value)
