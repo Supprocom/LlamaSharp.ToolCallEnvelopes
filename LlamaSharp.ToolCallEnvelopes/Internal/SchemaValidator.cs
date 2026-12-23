@@ -19,67 +19,52 @@ internal static class SchemaValidator
         if (schema.AllowsNull && value.ValueKind == JsonValueKind.Null)
             return TryValidateNull(schema, pointer, out violation);
 
-        if (!KindMatches(schema.Kind, value))
+        switch (schema.Kind, value.ValueKind)
         {
-            violation = new SchemaViolation(
-                pointer,
-                $"Expected {KindName(schema.Kind)} but found {ValueKindName(value)}.");
-            return false;
-        }
-
-        // ValuesEqual reads the string, which throws on an unpaired escaped surrogate.
-        if (schema.Kind == SchemaKind.String
-            && !JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-        {
-            violation = new SchemaViolation(pointer, unicodeProblem);
-            return false;
-        }
-
-        // A number is bounded before it is compared, and read exactly only once.
-        ExactNumber number = default;
-        var isNumber = schema.Kind is SchemaKind.Integer or SchemaKind.Number;
-        if (isNumber && !TryReadBoundedNumber(value, pointer, limits, out number, out violation))
-            return false;
-
-        if (schema.Constant is { } constant && !Matches(constant))
-        {
-            violation = NotTheConstant(pointer);
-            return false;
-        }
-
-        if (schema.EnumValues.Count > 0
-            && !schema.EnumValues.Any(Matches))
-        {
-            violation = NotInTheEnumeration(pointer);
-            return false;
-        }
-
-        switch (schema.Kind)
-        {
-            case SchemaKind.Object:
-                return ValidateObject(schema, value, pointer, limits, out violation);
-            case SchemaKind.Array:
-                return ValidateArray(schema, value, pointer, limits, out violation);
-            case SchemaKind.String:
+            case (SchemaKind.Object, JsonValueKind.Object):
+                return ValidateObject(
+                    schema, value.EnumerateObject(), pointer, limits, out violation);
+            case (SchemaKind.Array, JsonValueKind.Array):
+                return ValidateArray(
+                    schema,
+                    value.GetArrayLength(),
+                    value.EnumerateArray(),
+                    pointer,
+                    limits,
+                    out violation);
+            case (SchemaKind.String, JsonValueKind.String):
                 return ValidateString(schema, value, pointer, out violation);
-            case SchemaKind.Integer:
-            case SchemaKind.Number:
-                return ValidateNumber(schema, number, pointer, out violation);
-            case SchemaKind.Boolean:
-            case SchemaKind.Null:
-                violation = null;
-                return true;
+            case (SchemaKind.Integer or SchemaKind.Number, JsonValueKind.Number):
+                return ValidateNumber(schema, value, pointer, limits, out violation);
+            case (SchemaKind.Boolean, JsonValueKind.True or JsonValueKind.False):
+            case (SchemaKind.Null, JsonValueKind.Null):
+                return TryMatchLiterals(
+                    schema,
+                    candidate => ValuesEqual(value, candidate),
+                    pointer,
+                    out violation);
             default:
-                throw new InvalidOperationException(
-                    $"Compiled schema node {schema.Id} has unsupported kind "
-                    + $"'{schema.Kind}' during post-generation validation. This indicates a package "
-                    + "defect because every admitted kind must have a validator. The call was not "
-                    + "dispatched; report the plan and response to the package maintainer.");
+                violation = new SchemaViolation(
+                    pointer,
+                    $"Expected {KindName(schema.Kind)} but found {ValueKindName(value)}.");
+                return false;
         }
+    }
 
-        bool Matches(JsonElement candidate) => isNumber
-            ? SchemaKeywordReader.TryReadNumber(candidate, out var literal) && literal == number
-            : ValuesEqual(value, candidate);
+    // A const and an enum each have to hold the value.
+    private static bool TryMatchLiterals(
+        SchemaNode schema,
+        Func<JsonElement, bool> matches,
+        string pointer,
+        [NotNullWhen(false)] out SchemaViolation? violation)
+    {
+        if (schema.Constant is { } constant && !matches(constant))
+            violation = NotTheConstant(pointer);
+        else if (schema.EnumValues.Count > 0 && !schema.EnumValues.Any(matches))
+            violation = NotInTheEnumeration(pointer);
+        else
+            violation = null;
+        return violation is null;
     }
 
     // The type allows null here; const and enum still have to hold it.
@@ -142,7 +127,7 @@ internal static class SchemaValidator
 
     private static bool ValidateObject(
         SchemaNode schema,
-        JsonElement value,
+        JsonElement.ObjectEnumerator members,
         string pointer,
         ToolEnvelopeLimits limits,
         [NotNullWhen(false)] out SchemaViolation? violation)
@@ -152,7 +137,7 @@ internal static class SchemaValidator
             StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var property in value.EnumerateObject())
+        foreach (var property in members)
         {
             if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
             {
@@ -206,12 +191,12 @@ internal static class SchemaValidator
 
     private static bool ValidateArray(
         SchemaNode schema,
-        JsonElement value,
+        int count,
+        JsonElement.ArrayEnumerator items,
         string pointer,
         ToolEnvelopeLimits limits,
         [NotNullWhen(false)] out SchemaViolation? violation)
     {
-        var count = value.GetArrayLength();
         if (count < schema.MinimumItems || count > schema.MaximumItems)
         {
             violation = new SchemaViolation(
@@ -222,7 +207,7 @@ internal static class SchemaValidator
         }
 
         var index = 0;
-        foreach (var item in value.EnumerateArray())
+        foreach (var item in items)
         {
             if (!TryValidate(
                     schema.ItemSchema,
@@ -245,6 +230,16 @@ internal static class SchemaValidator
         string pointer,
         [NotNullWhen(false)] out SchemaViolation? violation)
     {
+        // ValuesEqual reads the string, which throws on an unpaired escaped surrogate.
+        if (!JsonStringUnicode.TryValidate(value, out var unicodeProblem))
+        {
+            violation = new SchemaViolation(pointer, unicodeProblem);
+            return false;
+        }
+
+        if (!TryMatchLiterals(schema, candidate => ValuesEqual(value, candidate), pointer, out violation))
+            return false;
+
         var text = JsonStringUnicode.Text(value);
         var length = text.EnumerateRunes().Count();
         if (length < schema.MinimumLength || length > schema.MaximumLength)
@@ -285,10 +280,25 @@ internal static class SchemaValidator
 
     private static bool ValidateNumber(
         SchemaNode schema,
-        ExactNumber number,
+        JsonElement value,
         string pointer,
+        ToolEnvelopeLimits limits,
         [NotNullWhen(false)] out SchemaViolation? violation)
     {
+        // A number is bounded before it is compared, and read exactly only once.
+        if (!TryReadBoundedNumber(value, pointer, limits, out var number, out violation))
+            return false;
+
+        if (!TryMatchLiterals(
+                schema,
+                candidate => SchemaKeywordReader.TryReadNumber(candidate, out var literal)
+                             && literal == number,
+                pointer,
+                out violation))
+        {
+            return false;
+        }
+
         if (schema.Kind == SchemaKind.Integer && !number.IsInteger)
         {
             violation = new SchemaViolation(pointer, "Expected an integer value.");
@@ -314,17 +324,6 @@ internal static class SchemaValidator
         violation = null;
         return true;
     }
-
-    private static bool KindMatches(SchemaKind kind, JsonElement value) => kind switch
-    {
-        SchemaKind.Object => value.ValueKind == JsonValueKind.Object,
-        SchemaKind.Array => value.ValueKind == JsonValueKind.Array,
-        SchemaKind.String => value.ValueKind == JsonValueKind.String,
-        SchemaKind.Integer or SchemaKind.Number => value.ValueKind == JsonValueKind.Number,
-        SchemaKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-        SchemaKind.Null => value.ValueKind == JsonValueKind.Null,
-        _ => false,
-    };
 
     private static string KindName(SchemaKind kind) => kind switch
     {

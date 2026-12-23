@@ -28,9 +28,9 @@ internal sealed class SchemaKeywordReader
 
     internal SchemaKeywordReader(SchemaCompilationContext context) => _context = context;
 
-    internal void ValidateReferenceKeywords(JsonElement schema, string pointer)
+    internal void ValidateReferenceKeywords(JsonElement.ObjectEnumerator properties, string pointer)
     {
-        foreach (var property in schema.EnumerateObject())
+        foreach (var property in properties)
         {
             if (property.Name != "$ref"
                 && property.Name != "$schema"
@@ -44,11 +44,8 @@ internal sealed class SchemaKeywordReader
         }
     }
 
-    internal void ValidateDialect(JsonElement schema, string pointer)
+    internal void ValidateDialect(JsonElement dialect, string pointer)
     {
-        if (!schema.TryGetProperty("$schema", out var dialect))
-            return;
-
         var dialectPointer = JsonPointers.Property(pointer, "$schema");
         if (!string.IsNullOrEmpty(pointer))
         {
@@ -72,6 +69,7 @@ internal sealed class SchemaKeywordReader
         }
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal HashSet<string> ReadRequiredNames(JsonElement schema, string pointer)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -113,6 +111,7 @@ internal sealed class SchemaKeywordReader
         return names;
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal IReadOnlyList<JsonElement> ReadEnumeration(
         JsonElement schema,
         SchemaKind kind,
@@ -198,6 +197,7 @@ internal sealed class SchemaKeywordReader
         _ => (value.ValueKind, value.GetRawText()),
     };
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal JsonElement? ReadConstant(
         JsonElement schema,
         SchemaKind kind,
@@ -271,6 +271,7 @@ internal sealed class SchemaKeywordReader
         }
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal string? ReadDescription(JsonElement schema, string pointer)
     {
         if (!schema.TryGetProperty("description", out var description))
@@ -306,6 +307,7 @@ internal sealed class SchemaKeywordReader
         return value;
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal bool TryReadKind(
         JsonElement schema,
         string pointer,
@@ -315,7 +317,9 @@ internal sealed class SchemaKeywordReader
         kind = default;
         allowsNull = false;
         // .NET's schema generator writes an enum that is sent as text without a type.
-        if (!schema.TryGetProperty("type", out var type) && IsTextEnumeration(schema, out allowsNull))
+        if (!schema.TryGetProperty("type", out var type)
+            && schema.TryGetProperty("enum", out var enumeration)
+            && IsTextEnumeration(enumeration, out allowsNull))
         {
             kind = SchemaKind.String;
             return true;
@@ -348,6 +352,7 @@ internal sealed class SchemaKeywordReader
         return true;
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     private bool TryReadNullableKind(
         JsonElement type,
         string pointer,
@@ -392,14 +397,11 @@ internal sealed class SchemaKeywordReader
     };
 
     // An enum of texts, or of texts and null.
-    private static bool IsTextEnumeration(JsonElement schema, out bool allowsNull)
+    private static bool IsTextEnumeration(JsonElement enumeration, out bool allowsNull)
     {
         allowsNull = false;
-        if (!schema.TryGetProperty("enum", out var enumeration)
-            || enumeration.ValueKind != JsonValueKind.Array)
-        {
+        if (enumeration.ValueKind != JsonValueKind.Array)
             return false;
-        }
 
         var kinds = enumeration.EnumerateArray().Select(value => value.ValueKind).ToArray();
         if (!kinds.Contains(JsonValueKind.String)
@@ -412,7 +414,10 @@ internal sealed class SchemaKeywordReader
         return true;
     }
 
-    internal void ValidateKeywords(JsonElement schema, SchemaKind kind, string pointer)
+    internal void ValidateKeywords(
+        JsonElement.ObjectEnumerator properties,
+        SchemaKind kind,
+        string pointer)
     {
         var allowed = new HashSet<string>(AnnotationKeywords, StringComparer.Ordinal)
         {
@@ -446,7 +451,7 @@ internal sealed class SchemaKeywordReader
         if (kind is not (SchemaKind.Object or SchemaKind.Array))
             allowed.UnionWith(["enum", "const"]);
 
-        foreach (var property in schema.EnumerateObject())
+        foreach (var property in properties)
         {
             if (!allowed.Contains(property.Name))
             {
@@ -458,6 +463,7 @@ internal sealed class SchemaKeywordReader
         }
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal int ReadNonNegativeInteger(
         JsonElement schema,
         string propertyName,
@@ -486,6 +492,7 @@ internal sealed class SchemaKeywordReader
             CultureInfo.InvariantCulture);
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal ExactNumber? ReadBound(
         JsonElement schema,
         string propertyName,
@@ -512,11 +519,11 @@ internal sealed class SchemaKeywordReader
         return number;
     }
 
-    internal bool CheckUniqueProperties(JsonElement schema, string pointer)
+    internal bool CheckUniqueProperties(JsonElement.ObjectEnumerator properties, string pointer)
     {
         var unique = true;
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in schema.EnumerateObject())
+        foreach (var property in properties)
         {
             if (!names.Add(property.Name))
             {

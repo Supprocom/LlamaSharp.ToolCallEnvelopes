@@ -25,6 +25,7 @@ internal static class JsonStringUnicode
     }
 
     // For an element that the caller has found to be a JSON string.
+    [UnnecessaryGuardGuard.GuardBoundary]
     internal static string Text(JsonElement value) =>
         value.GetString()
         ?? throw new UnreachableException("JsonElement.GetString returns text for a JSON string.");

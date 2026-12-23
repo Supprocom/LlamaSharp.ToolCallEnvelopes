@@ -110,10 +110,11 @@ internal sealed class SchemaCompiler
             return null;
         }
 
-        if (!_keywords.CheckUniqueProperties(schema, pointer))
+        if (!_keywords.CheckUniqueProperties(schema.EnumerateObject(), pointer))
             return null;
 
-        _keywords.ValidateDialect(schema, pointer);
+        if (schema.TryGetProperty("$schema", out var dialect))
+            _keywords.ValidateDialect(dialect, pointer);
         if (!_activePointers.Add(pointer))
         {
             _context.Add(
@@ -125,14 +126,18 @@ internal sealed class SchemaCompiler
 
         try
         {
-            CompileDefinitions(schema, pointer);
+            if (schema.TryGetProperty("$defs", out var definitions))
+                CompileDefinitions(definitions, pointer);
             if (schema.TryGetProperty("$ref", out var reference))
+            {
+                _keywords.ValidateReferenceKeywords(schema.EnumerateObject(), pointer);
                 return CompileReference(schema, reference, pointer, depth);
+            }
 
             if (!_keywords.TryReadKind(schema, pointer, out var kind, out var allowsNull))
                 return null;
 
-            _keywords.ValidateKeywords(schema, kind, pointer);
+            _keywords.ValidateKeywords(schema.EnumerateObject(), kind, pointer);
             var description = _keywords.ReadDescription(schema, pointer);
             var supportsLiterals = kind is not (SchemaKind.Object or SchemaKind.Array);
             var enumeration = supportsLiterals
@@ -191,11 +196,8 @@ internal sealed class SchemaCompiler
         return node;
     }
 
-    private void CompileDefinitions(JsonElement schema, string pointer)
+    private void CompileDefinitions(JsonElement definitions, string pointer)
     {
-        if (!schema.TryGetProperty("$defs", out var definitions))
-            return;
-
         // A node that fails is visited again by every reference to it. Its definitions already
         // reported what they had to, and compiling them on each visit can double per level.
         if (!_definitionPointers.Add(pointer))
@@ -211,7 +213,7 @@ internal sealed class SchemaCompiler
             return;
         }
 
-        if (!_keywords.CheckUniqueProperties(definitions, definitionsPointer))
+        if (!_keywords.CheckUniqueProperties(definitions.EnumerateObject(), definitionsPointer))
             return;
 
         foreach (var definition in definitions.EnumerateObject())
@@ -229,7 +231,6 @@ internal sealed class SchemaCompiler
         string pointer,
         int depth)
     {
-        _keywords.ValidateReferenceKeywords(schema, pointer);
         var description = _keywords.ReadDescription(schema, pointer);
 
         var referenceText = reference.ValueKind == JsonValueKind.String
@@ -280,6 +281,7 @@ internal sealed class SchemaCompiler
             : resolved with { Description = description };
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     private SchemaNode CompileObject(
         JsonElement schema,
         string pointer,
@@ -311,7 +313,7 @@ internal sealed class SchemaCompiler
             else
             {
                 _keywords.CheckUniqueProperties(
-                    propertySchemas,
+                    propertySchemas.EnumerateObject(),
                     JsonPointers.Property(pointer, "properties"));
                 var entries = propertySchemas.EnumerateObject().ToArray();
                 if (entries.Length > Limits.MaxPropertiesPerObject)
@@ -371,6 +373,7 @@ internal sealed class SchemaCompiler
         };
     }
 
+    [UnnecessaryGuardGuard.GuardBoundary]
     private SchemaNode? CompileArray(
         JsonElement schema,
         string pointer,
