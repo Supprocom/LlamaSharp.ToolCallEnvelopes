@@ -434,6 +434,11 @@ internal sealed class SchemaKeywordReader
             case SchemaKind.Number:
                 allowed.UnionWith(["minimum", "maximum"]);
                 break;
+            case SchemaKind.Boolean:
+            case SchemaKind.Null:
+                break;
+            default:
+                throw new UnreachableException($"Schema kind '{kind}' has no keyword list.");
         }
 
         if (kind is not (SchemaKind.Object or SchemaKind.Array))

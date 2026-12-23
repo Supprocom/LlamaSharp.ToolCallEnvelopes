@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class SemanticPromptBuilder
@@ -202,6 +204,12 @@ internal static class SemanticPromptBuilder
                 if (node.MaximumText is not null)
                     output.Write($", max {new SchemaLiteral(node.MaximumText)}");
                 break;
+            case SchemaKind.Object:
+            case SchemaKind.Boolean:
+            case SchemaKind.Null:
+                break;
+            default:
+                throw new UnreachableException($"Schema kind '{node.Kind}' has no catalog text.");
         }
 
         if (!string.IsNullOrWhiteSpace(node.Description))
