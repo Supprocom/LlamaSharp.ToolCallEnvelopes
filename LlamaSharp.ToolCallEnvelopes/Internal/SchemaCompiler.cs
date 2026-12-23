@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -10,6 +11,7 @@ internal sealed class SchemaCompiler
     private readonly SchemaKeywordReader _keywords;
     private readonly Dictionary<string, SchemaNode> _compiledByPointer = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activePointers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _definitionPointers = new(StringComparer.Ordinal);
     private int _nextNodeId;
     private int _maximumDepth;
 
@@ -147,7 +149,6 @@ internal sealed class SchemaCompiler
                 SchemaKind.Boolean or SchemaKind.Null => new SchemaNode
                 {
                     Id = id,
-                    Pointer = pointer,
                     Kind = kind,
                     InstanceDepth = 1,
                     Description = description,
@@ -174,6 +175,11 @@ internal sealed class SchemaCompiler
     private void CompileDefinitions(JsonElement schema, string pointer)
     {
         if (!schema.TryGetProperty("$defs", out var definitions))
+            return;
+
+        // A node that fails is visited again by every reference to it. Its definitions already
+        // reported what they had to, and compiling them on each visit can double per level.
+        if (!_definitionPointers.Add(pointer))
             return;
 
         var definitionsPointer = JsonPointers.Property(pointer, "$defs");
@@ -318,8 +324,7 @@ internal sealed class SchemaCompiler
                         properties.Add(new SchemaProperty(
                             entry.Name,
                             child,
-                            requiredNames.Contains(entry.Name),
-                            propertyPointer));
+                            requiredNames.Contains(entry.Name)));
                     }
                 }
             }
@@ -335,7 +340,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = SchemaKind.Object,
             InstanceDepth = properties.Count == 0
                 ? 1
@@ -382,7 +386,6 @@ internal sealed class SchemaCompiler
             : new SchemaNode
             {
                 Id = id,
-                Pointer = pointer,
                 Kind = SchemaKind.Array,
                 InstanceDepth = 1 + itemNode.InstanceDepth,
                 Description = description,
@@ -425,7 +428,7 @@ internal sealed class SchemaCompiler
             if (value.ValueKind != JsonValueKind.String)
                 continue;
 
-            var text = value.GetString()!;
+            var text = JsonStringUnicode.Text(value);
             var length = text.EnumerateRunes().Count();
             if (length < minimum || length > declaredMaximum)
                 continue;
@@ -456,7 +459,7 @@ internal sealed class SchemaCompiler
 
         if (constant is { ValueKind: JsonValueKind.String } stringConstant)
         {
-            var text = stringConstant.GetString()!;
+            var text = JsonStringUnicode.Text(stringConstant);
             var length = text.EnumerateRunes().Count();
             if (length < minimum || length > declaredMaximum)
             {
@@ -480,7 +483,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = SchemaKind.String,
             InstanceDepth = 1,
             Description = description,
@@ -578,7 +580,6 @@ internal sealed class SchemaCompiler
         return new SchemaNode
         {
             Id = id,
-            Pointer = pointer,
             Kind = kind,
             InstanceDepth = 1,
             Description = description,
@@ -638,7 +639,18 @@ internal sealed class SchemaCompiler
         return scientific.Length < fixedOrGeneral.Length ? scientific : fixedOrGeneral;
     }
 
+    // A reference is a URI fragment, so it is percent-decoded as a whole before it is split
+    // (RFC 6901, section 6). The text as written is tried second, so that a name that holds
+    // such an escape literally stays reachable.
     private bool TryResolveReference(
+        string reference,
+        out JsonElement target,
+        out string pointer) =>
+        (PercentDecode(reference) is { } decoded
+         && TryResolvePointer(decoded, out target, out pointer))
+        || TryResolvePointer(reference, out target, out pointer);
+
+    private bool TryResolvePointer(
         string reference,
         out JsonElement target,
         out string pointer)
@@ -677,5 +689,38 @@ internal sealed class SchemaCompiler
         }
 
         return true;
+    }
+
+    // Null when nothing is escaped, an escape is malformed, or the bytes are not UTF-8.
+    private static string? PercentDecode(string text)
+    {
+        if (!text.Contains('%', StringComparison.Ordinal))
+            return null;
+
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var length = 0;
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            var value = bytes[index];
+            if (value == '%')
+            {
+                if (index + 2 >= bytes.Length
+                    || !Uri.IsHexDigit((char)bytes[index + 1])
+                    || !Uri.IsHexDigit((char)bytes[index + 2]))
+                {
+                    return null;
+                }
+
+                value = (byte)((Uri.FromHex((char)bytes[index + 1]) << 4)
+                               | Uri.FromHex((char)bytes[index + 2]));
+                index += 2;
+            }
+
+            bytes[length++] = value;
+        }
+
+        return Utf8.IsValid(bytes.AsSpan(0, length))
+            ? Encoding.UTF8.GetString(bytes, 0, length)
+            : null;
     }
 }

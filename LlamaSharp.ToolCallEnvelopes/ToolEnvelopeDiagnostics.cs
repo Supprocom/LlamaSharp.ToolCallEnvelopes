@@ -66,9 +66,7 @@ public sealed class ToolEnvelopePlanException : Exception
 
     private static string CreateMessage(IReadOnlyList<ToolEnvelopePlanDiagnostic> diagnostics)
     {
-        const int displayedDiagnostics = 8;
         var details = diagnostics
-            .Take(displayedDiagnostics)
             .Select((diagnostic, index) =>
             {
                 var tool = diagnostic.ToolName is null
@@ -80,15 +78,10 @@ public sealed class ToolEnvelopePlanException : Exception
                 return $"Problem {index + 1}{tool}{location} ({diagnostic.Code}): "
                     + diagnostic.Message;
             });
-        var omitted = diagnostics.Count > displayedDiagnostics
-            ? $" {diagnostics.Count - displayedDiagnostics} additional problem(s) are available in "
-              + "the Diagnostics property."
-            : string.Empty;
 
         return "The tool-envelope plan cannot be compiled, so no prompt, grammar, parser, or "
             + "runner contract was created. "
             + string.Join(" ", details)
-            + omitted
             + " Correct the catalog, schema, or plan limits identified above and compile the plan "
             + "again before starting model inference.";
     }

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -15,19 +16,22 @@ public sealed class ToolEnvelopePlan
     private readonly IReadOnlyList<CompiledTool> _compiledTools;
     private readonly IReadOnlyDictionary<string, CompiledTool> _toolsByName;
     private readonly IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> _variants;
+    private readonly SpecialTokenEscaper _escaper;
 
     internal ToolEnvelopePlan(
         IReadOnlyList<ToolDefinition> tools,
         IReadOnlyList<CompiledTool> compiledTools,
         ToolEnvelopePlanOptions options,
         ToolEnvelopePlanMetrics metrics,
-        IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> variants)
+        IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> variants,
+        SpecialTokenEscaper escaper)
     {
         Tools = tools;
         _compiledTools = compiledTools;
         Options = options;
         Metrics = metrics;
         _variants = variants;
+        _escaper = escaper;
         _toolsByName = new ReadOnlyDictionary<string, CompiledTool>(
             compiledTools.ToDictionary(tool => tool.Definition.Name, StringComparer.Ordinal));
     }
@@ -114,8 +118,8 @@ public sealed class ToolEnvelopePlan
         {
             EnsureUtf8Arguments(arguments);
             if (!TryCreateCall(index, name, arguments, "/arguments", out var call, out var error))
-                throw new ToolEnvelopeException(error!);
-            return call!;
+                throw new ToolEnvelopeException(error);
+            return call;
         }
         catch (ObjectDisposedException exception)
         {
@@ -164,8 +168,8 @@ public sealed class ToolEnvelopePlan
         string name,
         JsonElement arguments,
         string pointer,
-        out ToolCall? call,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolCall? call,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         call = null;
         error = null;
@@ -199,8 +203,8 @@ public sealed class ToolEnvelopePlan
                 out var violation))
         {
             error = Error(
-                ToolEnvelopeErrorCode.SchemaViolation,
-                violation!.Message,
+                violation.Code,
+                violation.Message,
                 violation.JsonPointer,
                 arguments.GetRawText());
             return false;
@@ -261,19 +265,21 @@ public sealed class ToolEnvelopePlan
         {
             ToolMessage.System(system),
         };
-        prompt.AddRange(messages);
+        prompt.AddRange(messages.Select(WithoutSpecialTokens));
 
         if (repair is not null)
         {
-            prompt.Add(ToolMessage.RawAssistant(repair.InvalidOutputPreview));
+            prompt.Add(ToolMessage.RawAssistant(_escaper.InText(
+                CanonicalJson.EscapeForPrompt(repair.InvalidOutputPreview))));
+            // Built from the end, so that each search sees all that follows its data.
+            var message = _escaper.InJsonBefore(
+                CanonicalJson.SerializeString(CreateDiagnosticPreview(repair.Error.Message)),
+                "\nEND_RETRY_DATA\nReturn one new object that follows OUTPUT_CONTRACT.");
+            var pointer = _escaper.InTextBefore(
+                CanonicalJson.EscapeForPrompt(CreateDiagnosticPreview(repair.Error.JsonPointer)),
+                "\nmessage=" + message);
             prompt.Add(ToolMessage.PackageUser(
-                "RETRY_DATA\n"
-                + $"error_code={repair.Error.Code}\n"
-                + $"json_pointer={CreateDiagnosticPreview(repair.Error.JsonPointer)}\n"
-                + $"message={CanonicalJson.SerializeString(
-                    CreateDiagnosticPreview(repair.Error.Message))}\n"
-                + "END_RETRY_DATA\n"
-                + "Return one new object that follows OUTPUT_CONTRACT."));
+                $"RETRY_DATA\nerror_code={repair.Error.Code}\njson_pointer={pointer}"));
         }
 
         var readOnlyPrompt = prompt.AsReadOnly();
@@ -284,6 +290,19 @@ public sealed class ToolEnvelopePlan
             new ToolEnvelopeTurnMetrics(
                 readOnlyPrompt.Sum(message => message.Content.Length),
                 variant.Grammar.Length));
+    }
+
+    // Assistant and tool messages are canonical JSON that quotes data, and repair messages may
+    // have been written by another plan. The caller's own user text stays as written.
+    private ToolMessage WithoutSpecialTokens(ToolMessage message)
+    {
+        if (message.Role == ToolMessageRole.User && !message.IsRepairText)
+            return message;
+
+        var content = message.IsRepairText
+            ? _escaper.InText(message.Content)
+            : _escaper.InJson(message.Content);
+        return ReferenceEquals(content, message.Content) ? message : message.WithContent(content);
     }
 
     private void ValidateHistory(IReadOnlyList<ToolMessage> messages)
@@ -318,7 +337,7 @@ public sealed class ToolEnvelopePlan
                     answeredCall,
                     nameof(messages),
                     $"tool-result message {messageIndex} call {answeredCall.Index}");
-                if (message.ToolResultContent!.Length > Options.Limits.MaxToolResultCharacters)
+                if (message.ToolResultContent.Length > Options.Limits.MaxToolResultCharacters)
                 {
                     throw new ArgumentException(
                         $"Prompt history tool-result message {messageIndex} contains "
@@ -355,7 +374,7 @@ public sealed class ToolEnvelopePlan
                 out var error))
         {
             throw new ArgumentException(
-                $"Prompt history {historyLocation} is incompatible with this plan. {error!.Message} "
+                $"Prompt history {historyLocation} is incompatible with this plan. {error.Message} "
                 + "Rehydrate persisted calls with this plan's CreateCall method and reject history "
                 + "that no longer matches the current catalog or schema.",
                 parameterName);

@@ -23,6 +23,11 @@ public sealed class InvalidSchemaTextTests
                 ToolEnvelopePlanDiagnosticCode.InvalidSchema,
                 "/properties");
             yield return Case(
+                "escaped_name",
+                Closed($"\"a/b~c\":{{\"type\":\"string\",\"description\":\"{Bad}\"}}"),
+                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+                "/properties/a~1b~0c/description");
+            yield return Case(
                 "type_value",
                 Closed($"\"v\":{{\"type\":\"{Bad}\"}}"),
                 ToolEnvelopePlanDiagnosticCode.InvalidSchema,

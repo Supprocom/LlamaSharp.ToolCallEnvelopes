@@ -6,6 +6,7 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
 [TestFixture]
 [Category("NativeModel")]
+[NonParallelizable]
 public sealed class NativeGrammarCompilationTests
 {
     private LLamaWeights _weights = null!;
@@ -30,20 +31,8 @@ public sealed class NativeGrammarCompilationTests
     [OneTimeSetUp]
     public void LoadVocabulary()
     {
-        var path = Environment.GetEnvironmentVariable("LLAMASHARP_TEST_MODEL");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            Assert.Ignore(
-                "Native grammar compilation requires LLAMASHARP_TEST_MODEL to name a local GGUF "
-                + "model. Release validation must run this category with a real model vocabulary.");
-        }
-
-        if (!File.Exists(path))
-        {
-            Assert.Fail(
-                $"LLAMASHARP_TEST_MODEL points to '{path}', but that GGUF file does not exist. "
-                + "Correct the path before native release validation.");
-        }
+        // Grammar compilation needs only a vocabulary, so one model serves.
+        var path = NativeModelFiles.Require(NativeModelFiles.Names[0]);
 
         _weights = LLamaWeights.LoadFromFile(new ModelParams(path)
         {
@@ -132,6 +121,20 @@ public sealed class NativeGrammarCompilationTests
                 "\\{[0-9]{4,}(?:,[0-9]*)?\\}",
                 choice.ToString());
         }
+    }
+
+    [Test]
+    public void LineSeparatorsInLiterals_CompileInLlamaCpp(
+        [Values("const", "enum")] string keyword,
+        [Values('\u2028', '\u2029', '\u0085')] char separator)
+    {
+        var turn = GrammarLineSeparatorTests.Turn(keyword, $"a{separator}b");
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
+
+        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
+
+        chain.Count.Should().Be(1);
+        chain.GetName(0).Should().Contain("grammar");
     }
 
     [Test]

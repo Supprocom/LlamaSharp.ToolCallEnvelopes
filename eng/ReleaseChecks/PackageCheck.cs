@@ -137,6 +137,14 @@ internal static class PackageCheck
                     $"commit '{expectedCommit}'. Commit first, then pack the exact release artifact again.");
             }
 
+            var branch = Attr(repository, "branch");
+            if (!string.IsNullOrWhiteSpace(branch))
+            {
+                throw new CheckFailedException(
+                    $"Package names the branch '{branch}'. A released package names only the repository " +
+                    "and the commit. Remove PublishRepositoryUrl from the project, then pack again.");
+            }
+
             var dependencies = Child(metadata, "dependencies");
             var groups = dependencies?.Elements().Where(e => e.Name.LocalName == "group").ToArray() ?? [];
             if (groups.Length != 1 || Differs(Attr(groups[0], "targetFramework"), "net10.0"))

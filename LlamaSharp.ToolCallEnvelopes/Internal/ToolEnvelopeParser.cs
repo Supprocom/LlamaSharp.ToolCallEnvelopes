@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text;
 
@@ -8,8 +9,8 @@ internal static class ToolEnvelopeParser
     internal static bool TryParse(
         ToolEnvelopeTurn turn,
         string output,
-        out ToolEnvelopeOutcome? outcome,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         outcome = null;
         error = null;
@@ -41,7 +42,7 @@ internal static class ToolEnvelopeParser
         {
             error = plan.Error(
                 ToolEnvelopeErrorCode.MalformedJson,
-                responseProblem!,
+                responseProblem,
                 string.Empty,
                 output);
             return false;
@@ -115,8 +116,8 @@ internal static class ToolEnvelopeParser
         ToolEnvelopeTurn turn,
         JsonElement value,
         string output,
-        out ToolEnvelopeOutcome? outcome,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         outcome = null;
         error = null;
@@ -146,13 +147,13 @@ internal static class ToolEnvelopeParser
         {
             error = plan.Error(
                 ToolEnvelopeErrorCode.MalformedJson,
-                unicodeProblem!,
+                unicodeProblem,
                 "/text",
                 output);
             return false;
         }
 
-        var text = value.GetString()!;
+        var text = JsonStringUnicode.Text(value);
         if (string.IsNullOrWhiteSpace(text))
         {
             error = plan.Error(
@@ -185,8 +186,8 @@ internal static class ToolEnvelopeParser
         ToolEnvelopeTurn turn,
         JsonElement value,
         string output,
-        out ToolEnvelopeOutcome? outcome,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         outcome = null;
         error = null;
@@ -217,13 +218,13 @@ internal static class ToolEnvelopeParser
         {
             error = plan.Error(
                 ToolEnvelopeErrorCode.MalformedJson,
-                unicodeProblem!,
+                unicodeProblem,
                 "/refusal",
                 output);
             return false;
         }
 
-        var refusal = value.GetString()!;
+        var refusal = JsonStringUnicode.Text(value);
         if (string.IsNullOrWhiteSpace(refusal))
         {
             error = plan.Error(
@@ -256,8 +257,8 @@ internal static class ToolEnvelopeParser
         ToolEnvelopeTurn turn,
         JsonElement value,
         string output,
-        out ToolEnvelopeOutcome? outcome,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         outcome = null;
         error = null;
@@ -345,7 +346,7 @@ internal static class ToolEnvelopeParser
             {
                 error = plan.Error(
                     ToolEnvelopeErrorCode.MalformedJson,
-                    nameProblem!,
+                    nameProblem,
                     $"{callPointer}/name",
                     output);
                 return false;
@@ -391,14 +392,14 @@ internal static class ToolEnvelopeParser
                     out var call,
                     out error))
             {
-                error = error! with
+                error = error with
                 {
                     PayloadPreview = plan.CreateDiagnosticPreview(output),
                 };
                 return false;
             }
 
-            calls.Add(call!);
+            calls.Add(call);
             index++;
         }
 
@@ -411,7 +412,7 @@ internal static class ToolEnvelopeParser
         ToolEnvelopePlan plan,
         string output,
         string pointer,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in properties)
@@ -420,7 +421,7 @@ internal static class ToolEnvelopeParser
             {
                 error = plan.Error(
                     ToolEnvelopeErrorCode.MalformedJson,
-                    nameProblem!,
+                    nameProblem,
                     pointer,
                     output);
                 return false;
@@ -445,8 +446,8 @@ internal static class ToolEnvelopeParser
         ToolEnvelopePlan plan,
         string propertyName,
         string output,
-        out ToolEnvelopeOutcome? outcome,
-        out ToolEnvelopeError? error)
+        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
+        [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
         outcome = null;
         error = plan.Error(

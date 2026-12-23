@@ -1,16 +1,23 @@
 using System.Text;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using LLama.Sampling;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
-[TestFixture]
+[TestFixtureSource(nameof(EveryModel))]
 [Category("NativeModel")]
-public sealed class NativeModelInferenceTests
+[NonParallelizable]
+public sealed class NativeModelInferenceTests(string modelFile)
 {
     private LLamaWeights _weights = null!;
     private ModelParams _modelParameters = null!;
+    private List<string> _specialTokens = [];
+
+    public static IEnumerable<TestFixtureData> EveryModel =>
+        NativeModelFiles.Names.Select(name =>
+            new TestFixtureData(name).SetArgDisplayNames(Path.GetFileNameWithoutExtension(name)));
 
     public static IEnumerable<TestCaseData> EveryPolicyAndRefusalSetting
     {
@@ -29,20 +36,7 @@ public sealed class NativeModelInferenceTests
     [OneTimeSetUp]
     public void LoadModel()
     {
-        var path = Environment.GetEnvironmentVariable("LLAMASHARP_TEST_MODEL");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            Assert.Ignore(
-                "Native model inference requires LLAMASHARP_TEST_MODEL to name a local GGUF "
-                + "model. Release validation must run this category with a real model.");
-        }
-
-        if (!File.Exists(path))
-        {
-            Assert.Fail(
-                $"LLAMASHARP_TEST_MODEL points to '{path}', but that GGUF file does not exist. "
-                + "Correct the path before native release validation.");
-        }
+        var path = NativeModelFiles.Require(modelFile);
 
         _modelParameters = new ModelParams(path)
         {
@@ -52,10 +46,15 @@ public sealed class NativeModelInferenceTests
             Threads = Math.Max(1, Environment.ProcessorCount / 2),
         };
         _weights = LLamaWeights.LoadFromFile(_modelParameters);
+        _specialTokens = ReadSpecialTokens();
     }
 
     [OneTimeTearDown]
     public void DisposeModel() => _weights?.Dispose();
+
+    // A test's own name does not carry the fixture's model; its output does.
+    [SetUp]
+    public void NameTheModel() => TestContext.Out.WriteLine($"Model: {modelFile}");
 
     [TestCaseSource(nameof(EveryPolicyAndRefusalSetting))]
     [CancelAfter(600_000)]
@@ -70,10 +69,14 @@ public sealed class NativeModelInferenceTests
             MaxRefusalCharacters = 64,
             MaxGeneratedStringCharacters = 32,
         };
-        var plan = TestCatalog.Plan(
-            allowRefusal: allowRefusal,
-            limits: limits,
-            tools: [EchoTool(), LookupTool()]);
+        var plan = ToolEnvelopePlan.Compile(
+            [EchoTool(), LookupTool()],
+            new ToolEnvelopePlanOptions
+            {
+                AllowRefusal = allowRefusal,
+                Limits = limits,
+                SpecialTokens = _specialTokens,
+            });
         var turn = plan.CreateTurn(
             "Return the shortest useful response allowed by OUTPUT_CONTRACT.",
             [ToolMessage.User(RequestFor(choice))],
@@ -115,13 +118,63 @@ public sealed class NativeModelInferenceTests
     }
 
     [Test]
-    public void NativeInferenceMatrix_CoversEveryPolicyAndRefusalCombinationExactlyOnce()
+    public void AToolResultHoldingEverySpecialToken_TokenisesToNoSpecialToken()
     {
-        var cases = EveryPolicyAndRefusalSetting.ToArray();
+        var content = string.Concat(_specialTokens);
+        SpecialTokensIn(content).Should().NotBeEmpty();
+        var plan = ToolEnvelopePlan.Compile(
+            [EchoTool()],
+            new ToolEnvelopePlanOptions
+            {
+                Limits = ToolEnvelopeLimits.Constrained with
+                {
+                    MaxToolResultCharacters = content.Length,
+                },
+                SpecialTokens = _specialTokens,
+            });
+        var call = plan.CreateCall(0, "echo", TestCatalog.Json("{\"value\":\"ok\"}"));
 
-        cases.Should().HaveCount(8);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+        var turn = plan.CreateTurn(
+            "Policy.",
+            [
+                ToolMessage.User("Request."),
+                ToolMessage.AssistantCalls([call]),
+                ToolMessage.ToolResult(call, content),
+            ]);
+
+        SpecialTokensIn(turn.Prompt[^1].Content).Should().BeEmpty();
     }
+
+    private List<string> ReadSpecialTokens()
+    {
+        var texts = new List<string>();
+        for (var index = 0; index < _weights.Vocab.Count; index++)
+        {
+            if (MarkerText(index) is { } text)
+                texts.Add(text);
+        }
+
+        return texts;
+    }
+
+    // The text of a token of a kind llama.cpp looks for inside ordinary text. Some vocabularies
+    // list runs of spaces and line breaks, which are no marker.
+    private string? MarkerText(LLamaToken token)
+    {
+        const LLamaTokenAttr special =
+            LLamaTokenAttr.Control | LLamaTokenAttr.UserDefined | LLamaTokenAttr.Unknown;
+        var vocabulary = _weights.Vocab;
+        if ((token.GetAttributes(vocabulary) & special) == 0)
+            return null;
+
+        var text = vocabulary.LLamaTokenToString(token, true);
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    private LLamaToken[] SpecialTokensIn(string text) =>
+        _weights.Tokenize(text, false, true, Encoding.UTF8)
+            .Where(token => MarkerText(token) is not null)
+            .ToArray();
 
     private async Task<string> InferAsync(
         ToolEnvelopeTurn turn,
@@ -202,4 +255,28 @@ public sealed class NativeModelInferenceTests
     private const string FixedValueSchema =
         "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\","
         + "\"const\":\"ok\"}},\"required\":[\"value\"],\"additionalProperties\":false}";
+}
+
+// Apart from the model fixture, so that checking the matrix loads no model.
+[TestFixture]
+[Category("NativeModel")]
+public sealed class NativeModelInferenceMatrixTests
+{
+    [Test]
+    public void NativeInferenceMatrix_CoversEveryPolicyAndRefusalCombinationExactlyOnce()
+    {
+        var cases = NativeModelInferenceTests.EveryPolicyAndRefusalSetting.ToArray();
+
+        cases.Should().HaveCount(8);
+        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+    }
+
+    [Test]
+    public void NativeInferenceMatrix_CoversEveryModelExactlyOnce()
+    {
+        var models = NativeModelInferenceTests.EveryModel.ToArray();
+
+        models.Should().HaveCount(4);
+        models.Select(model => model.Arguments[0]).Should().OnlyHaveUniqueItems();
+    }
 }

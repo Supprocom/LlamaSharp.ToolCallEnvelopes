@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using LLama.Sampling;
 using LlamaSharp.ToolCallEnvelopes;
 
@@ -42,7 +43,9 @@ internal static class Program
                 cancellation.Token,
                 null);
 
-            var plan = ToolEnvelopePlan.Compile([CreateWeatherTool()]);
+            var plan = ToolEnvelopePlan.Compile(
+                [CreateWeatherTool()],
+                new ToolEnvelopePlanOptions { SpecialTokens = ReadSpecialTokens(weights) });
             var executor = new LlamaSharpExecutor(weights, modelParameters);
 
             await RunManagedAsync(executor, plan, cancellation.Token);
@@ -59,6 +62,28 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+    private static List<string> ReadSpecialTokens(LLamaWeights weights)
+    {
+        // The kinds llama.cpp looks for inside ordinary text.
+        const LLamaTokenAttr special =
+            LLamaTokenAttr.Control | LLamaTokenAttr.UserDefined | LLamaTokenAttr.Unknown;
+        var vocabulary = weights.Vocab;
+        var texts = new List<string>();
+        for (var index = 0; index < vocabulary.Count; index++)
+        {
+            LLamaToken token = index;
+            // Some vocabularies list runs of spaces and line breaks, which are no marker.
+            if ((token.GetAttributes(vocabulary) & special) != 0
+                && vocabulary.LLamaTokenToString(token, true) is { } text
+                && !string.IsNullOrWhiteSpace(text))
+            {
+                texts.Add(text);
+            }
+        }
+
+        return texts;
     }
 
     private static async Task RunManagedAsync(

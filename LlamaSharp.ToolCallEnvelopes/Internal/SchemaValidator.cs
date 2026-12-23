@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 
@@ -10,7 +11,7 @@ internal static class SchemaValidator
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
         if (!StackGuard.HasRoom)
             return TryValidateOnFreshStack(schema, value, pointer, limits, out violation);
@@ -27,7 +28,7 @@ internal static class SchemaValidator
         if (schema.Kind == SchemaKind.String
             && !JsonStringUnicode.TryValidate(value, out var unicodeProblem))
         {
-            violation = new SchemaViolation(pointer, unicodeProblem!);
+            violation = new SchemaViolation(pointer, unicodeProblem);
             return false;
         }
 
@@ -67,7 +68,7 @@ internal static class SchemaValidator
                 return true;
             default:
                 throw new InvalidOperationException(
-                    $"Compiled schema node {schema.Id} at '{schema.Pointer}' has unsupported kind "
+                    $"Compiled schema node {schema.Id} has unsupported kind "
                     + $"'{schema.Kind}' during post-generation validation. This indicates a package "
                     + "defect because every admitted kind must have a validator. The call was not "
                     + "dispatched; report the plan and response to the package maintainer.");
@@ -83,11 +84,14 @@ internal static class SchemaValidator
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
-        (var valid, violation) = StackGuard.RunOnFreshStack(() =>
-            (TryValidate(schema, value, pointer, limits, out var found), found));
-        return valid;
+        violation = StackGuard.RunOnFreshStack(() =>
+        {
+            TryValidate(schema, value, pointer, limits, out var found);
+            return found;
+        });
+        return violation is null;
     }
 
     internal static bool ValuesEqual(JsonElement left, JsonElement right)
@@ -116,7 +120,7 @@ internal static class SchemaValidator
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
         var propertySchemas = schema.Properties.ToDictionary(
             property => property.Name,
@@ -127,7 +131,7 @@ internal static class SchemaValidator
         {
             if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
             {
-                violation = new SchemaViolation(pointer, nameProblem!);
+                violation = new SchemaViolation(pointer, nameProblem);
                 return false;
             }
 
@@ -136,7 +140,8 @@ internal static class SchemaValidator
             {
                 violation = new SchemaViolation(
                     propertyPointer,
-                    $"Property '{property.Name}' is repeated.");
+                    $"Property '{property.Name}' is repeated.",
+                    ToolEnvelopeErrorCode.DuplicateProperty);
                 return false;
             }
 
@@ -179,7 +184,7 @@ internal static class SchemaValidator
         JsonElement value,
         string pointer,
         ToolEnvelopeLimits limits,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
         var count = value.GetArrayLength();
         if (count < schema.MinimumItems || count > schema.MaximumItems)
@@ -195,7 +200,7 @@ internal static class SchemaValidator
         foreach (var item in value.EnumerateArray())
         {
             if (!TryValidate(
-                    schema.Items!,
+                    schema.ItemSchema,
                     item,
                     JsonPointers.Index(pointer, index++),
                     limits,
@@ -213,9 +218,9 @@ internal static class SchemaValidator
         SchemaNode schema,
         JsonElement value,
         string pointer,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
-        var text = value.GetString()!;
+        var text = JsonStringUnicode.Text(value);
         var length = text.EnumerateRunes().Count();
         if (length < schema.MinimumLength || length > schema.MaximumLength)
         {
@@ -235,7 +240,7 @@ internal static class SchemaValidator
         string pointer,
         ToolEnvelopeLimits limits,
         out ExactNumber number,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
         number = default;
         var raw = value.GetRawText();
@@ -257,7 +262,7 @@ internal static class SchemaValidator
         SchemaNode schema,
         ExactNumber number,
         string pointer,
-        out SchemaViolation? violation)
+        [NotNullWhen(false)] out SchemaViolation? violation)
     {
         if (schema.Kind == SchemaKind.Integer && !number.IsInteger)
         {

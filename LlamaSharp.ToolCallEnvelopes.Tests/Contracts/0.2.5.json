@@ -1,0 +1,2013 @@
+{
+  "cases": [
+    {
+      "name": "string",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abc\"}}]}","calls":[{"name":"t","arguments":{"v":"abc"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","calls":[{"name":"t","arguments":{"v":""}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\\\"b\\\\c\\/d\\n\\u0041\\ud83d\\ude00\"}}]}","calls":[{"name":"t","arguments":{"v":"a\"b\\c\/d\n\u0041\ud83d\ude00"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"Živjo 😀\"}}]}","calls":[{"name":"t","arguments":{"v":"Živjo 😀"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"a\"]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\\ud800\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\\udc00x\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-length",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minLength":2,"maxLength":4}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"ab\"}}]}","calls":[{"name":"t","arguments":{"v":"ab"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abcd\"}}]}","calls":[{"name":"t","arguments":{"v":"abcd"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"😀😀\"}}]}","calls":[{"name":"t","arguments":{"v":"😀😀"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"čćžš\"}}]}","calls":[{"name":"t","arguments":{"v":"čćžš"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\\ud83d\\ude00\"}}]}","calls":[{"name":"t","arguments":{"v":"\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abcde\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"😀\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-min-only",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minLength":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","calls":[{"name":"t","arguments":{"v":"a"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-max-zero",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":0}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","calls":[{"name":"t","arguments":{"v":""}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\" \"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["celsius","fahrenheit","a b","café"]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"celsius\"}}]}","calls":[{"name":"t","arguments":{"v":"celsius"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a b\"}}]}","calls":[{"name":"t","arguments":{"v":"a b"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"caf\\u00e9\"}}]}","calls":[{"name":"t","arguments":{"v":"caf\u00e9"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"c\\u0065lsius\"}}]}","calls":[{"name":"t","arguments":{"v":"c\u0065lsius"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"Celsius\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"celsius \"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"kelvin\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"cafe\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","const":"yes\n\"ok\""}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"yes\\n\\\"ok\\\"\"}}]}","calls":[{"name":"t","arguments":{"v":"yes\n\"ok\""}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"yes\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"yes\\n\\\"OK\\\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-enum-and-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a","b"],"const":"b"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"b\"}}]}","calls":[{"name":"t","arguments":{"v":"b"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"c\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "string-enum-with-length",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a","abc","abcdef"],"minLength":2,"maxLength":4}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abc\"}}]}","calls":[{"name":"t","arguments":{"v":"abc"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abcdef\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"ab\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","calls":[{"name":"t","arguments":{"v":0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-0}}]}","calls":[{"name":"t","arguments":{"v":-0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":42}}]}","calls":[{"name":"t","arguments":{"v":42}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-42}}]}","calls":[{"name":"t","arguments":{"v":-42}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.0}}]}","calls":[{"name":"t","arguments":{"v":1.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e2}}]}","calls":[{"name":"t","arguments":{"v":1e2}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1E+2}}]}","calls":[{"name":"t","arguments":{"v":1E+2}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":100e-2}}]}","calls":[{"name":"t","arguments":{"v":100e-2}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9007199254740993}}]}","calls":[{"name":"t","arguments":{"v":9007199254740993}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":79228162514264337593543950335}}]}","calls":[{"name":"t","arguments":{"v":79228162514264337593543950335}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-79228162514264337593543950335}}]}","calls":[{"name":"t","arguments":{"v":-79228162514264337593543950335}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.5}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e-1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.0000000000000000000000000000000001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":79228162514264337593543950336}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e400}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","minimum":1,"maximum":7}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","calls":[{"name":"t","arguments":{"v":1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":7}}]}","calls":[{"name":"t","arguments":{"v":7}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.0}}]}","calls":[{"name":"t","arguments":{"v":1.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":7e0}}]}","calls":[{"name":"t","arguments":{"v":7e0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":70e-1}}]}","calls":[{"name":"t","arguments":{"v":70e-1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":8}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":7.5}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":6.999}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer-huge-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","minimum":9007199254740993,"maximum":9007199254740995}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9007199254740993}}]}","calls":[{"name":"t","arguments":{"v":9007199254740993}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9007199254740995}}]}","calls":[{"name":"t","arguments":{"v":9007199254740995}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9007199254740992}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9007199254740996}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2,30]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","calls":[{"name":"t","arguments":{"v":1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":30}}]}","calls":[{"name":"t","arguments":{"v":30}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":2.0}}]}","calls":[{"name":"t","arguments":{"v":2.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":3e1}}]}","calls":[{"name":"t","arguments":{"v":3e1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":3}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.5}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":10000}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":10000}}]}","calls":[{"name":"t","arguments":{"v":10000}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e4}}]}","calls":[{"name":"t","arguments":{"v":1e4}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":10000.0}}]}","calls":[{"name":"t","arguments":{"v":10000.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1000}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":10001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"10000\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "integer-enum-with-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","enum":[1,5,9],"minimum":2,"maximum":8}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":5}}]}","calls":[{"name":"t","arguments":{"v":5}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":3}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","calls":[{"name":"t","arguments":{"v":0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-0.0}}]}","calls":[{"name":"t","arguments":{"v":-0.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":3.14}}]}","calls":[{"name":"t","arguments":{"v":3.14}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-2.5e-3}}]}","calls":[{"name":"t","arguments":{"v":-2.5e-3}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1E10}}]}","calls":[{"name":"t","arguments":{"v":1E10}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.1000}}]}","calls":[{"name":"t","arguments":{"v":0.1000}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":79228162514264337593543950335}}]}","calls":[{"name":"t","arguments":{"v":79228162514264337593543950335}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e-400}}]}","calls":[{"name":"t","arguments":{"v":1e-400}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e400}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"3.14\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","minimum":-90,"maximum":90}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-90}}]}","calls":[{"name":"t","arguments":{"v":-90}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":90}}]}","calls":[{"name":"t","arguments":{"v":90}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","calls":[{"name":"t","arguments":{"v":0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":89.999999999999999999999}}]}","calls":[{"name":"t","arguments":{"v":89.999999999999999999999}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":9e1}}]}","calls":[{"name":"t","arguments":{"v":9e1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-9.0e1}}]}","calls":[{"name":"t","arguments":{"v":-9.0e1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":90.000000000000000000000001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-90.000001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":91}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e3}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number-min-only",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","minimum":0.5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.5}}]}","calls":[{"name":"t","arguments":{"v":0.5}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.50}}]}","calls":[{"name":"t","arguments":{"v":0.50}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":5e-1}}]}","calls":[{"name":"t","arguments":{"v":5e-1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1000000}}]}","calls":[{"name":"t","arguments":{"v":1000000}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.49999999999999999999}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number-max-only",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","maximum":-1.5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1.5}}]}","calls":[{"name":"t","arguments":{"v":-1.5}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-2}}]}","calls":[{"name":"t","arguments":{"v":-2}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1.4}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","enum":[0.0001,2.5,-3]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.0001}}]}","calls":[{"name":"t","arguments":{"v":0.0001}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e-4}}]}","calls":[{"name":"t","arguments":{"v":1e-4}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":2.50}}]}","calls":[{"name":"t","arguments":{"v":2.50}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-3.0}}]}","calls":[{"name":"t","arguments":{"v":-3.0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":3}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":2.4999999999999999999999}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "number-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","const":0.1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.1}}]}","calls":[{"name":"t","arguments":{"v":0.1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e-1}}]}","calls":[{"name":"t","arguments":{"v":1e-1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.10}}]}","calls":[{"name":"t","arguments":{"v":0.10}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.1000000000000000000000001}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0.2}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "boolean",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","calls":[{"name":"t","arguments":{"v":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":false}}]}","calls":[{"name":"t","arguments":{"v":false}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"true\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "boolean-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean","const":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":false}}]}","calls":[{"name":"t","arguments":{"v":false}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "boolean-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean","enum":[true]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":true}}]}","calls":[{"name":"t","arguments":{"v":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":false}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "null",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"null"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","calls":[{"name":"t","arguments":{"v":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"null\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":false}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "null-const-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"null","enum":[null],"const":null}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","calls":[{"name":"t","arguments":{"v":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[]}}]}","calls":[{"name":"t","arguments":{"v":[]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"a\"]}}]}","calls":[{"name":"t","arguments":{"v":["a"]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"a\",\"a\",\"b\"]}}]}","calls":[{"name":"t","arguments":{"v":["a","a","b"]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/0"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"a\",null]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/1"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1]}}]}","calls":[{"name":"t","arguments":{"v":[1]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1,2,3]}}]}","calls":[{"name":"t","arguments":{"v":[1,2,3]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1,2,3,4]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array-exact-zero",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"boolean"},"maxItems":0}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[]}}]}","calls":[{"name":"t","arguments":{"v":[]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[true]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array-of-arrays",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"array","items":{"type":"number","minimum":0},"minItems":2,"maxItems":2},"maxItems":2}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[]}}]}","calls":[{"name":"t","arguments":{"v":[]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[[0,1],[2.5,3]]}}]}","calls":[{"name":"t","arguments":{"v":[[0,1],[2.5,3]]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[[0]]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/0"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[[0,1],[1,-1]]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/1/1"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[[0,1],[0,1],[0,1]]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array-of-enums",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string","enum":["a","b"]},"minItems":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"b\",\"a\"]}}]}","calls":[{"name":"t","arguments":{"v":["b","a"]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[\"a\",\"c\"]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/1"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "array-of-objects",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"object","properties":{"id":{"type":"integer"},"tag":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[{\"id\":1},{\"tag\":\"x\",\"id\":2}]}}]}","calls":[{"name":"t","arguments":{"v":[{"id":1},{"tag":"x","id":2}]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[{\"tag\":\"x\"}]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/0/id"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[{\"id\":1},{\"id\":\"2\"}]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/1/id"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[{\"id\":1,\"more\":0}]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/0/more"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/0"}
+      ]
+    },
+    {
+      "name": "empty-object",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","calls":[{"name":"t","arguments":{}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a"}
+      ]
+    },
+    {
+      "name": "empty-properties",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","calls":[{"name":"t","arguments":{}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a"}
+      ]
+    },
+    {
+      "name": "required-and-optional",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"integer"},"c":{"type":"boolean"}},"required":["a","c"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"c\":true}}]}","calls":[{"name":"t","arguments":{"a":"x","c":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"b\":1,\"c\":false}}]}","calls":[{"name":"t","arguments":{"a":"x","b":1,"c":false}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"c\":true,\"b\":1,\"a\":\"x\"}}]}","calls":[{"name":"t","arguments":{"c":true,"b":1,"a":"x"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"c\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/c"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"c\":true,\"d\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/d"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"c\":true,\"B\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/B"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"b\":null,\"c\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/b"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"A\":\"x\",\"c\":true}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/A"}
+      ]
+    },
+    {
+      "name": "all-optional",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"null"}},"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","calls":[{"name":"t","arguments":{}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"b\":null}}]}","calls":[{"name":"t","arguments":{"b":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"b\":null,\"a\":\"\"}}]}","calls":[{"name":"t","arguments":{"b":null,"a":""}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":null}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a"}
+      ]
+    },
+    {
+      "name": "nested-objects",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","properties":{"inner":{"type":"object","properties":{"n":{"type":"integer","maximum":5},"s":{"type":"string"}},"required":["n"],"additionalProperties":false},"flag":{"type":"boolean"}},"required":["inner"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":{\"n\":5}}}}]}","calls":[{"name":"t","arguments":{"v":{"inner":{"n":5}}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"flag\":true,\"inner\":{\"s\":\"\",\"n\":-1}}}}]}","calls":[{"name":"t","arguments":{"v":{"flag":true,"inner":{"s":"","n":-1}}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/inner"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":{}}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/inner/n"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":{\"n\":6}}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/inner/n"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":{\"n\":1,\"x\":2}}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/inner/x"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":[]}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/inner"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"inner\":{\"n\":1},\"x\":2}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/x"}
+      ]
+    },
+    {
+      "name": "depth-at-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":1}}}}}}}}]}","calls":[{"name":"t","arguments":{"v":{"v":{"v":{"v":{"v":{"v":{"v":1}}}}}}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":{\"v\":\"1\"}}}}}}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v/v/v/v/v/v/v"}
+      ]
+    },
+    {
+      "name": "defs-ref",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"coord":{"type":"object","properties":{"lat":{"type":"number","minimum":-90,"maximum":90},"lon":{"type":"number"}},"required":["lat","lon"],"additionalProperties":false},"name":{"type":"string","minLength":1}},"properties":{"from":{"$ref":"#/$defs/coord"},"to":{"$ref":"#/$defs/coord","description":"Destination."},"label":{"$ref":"#/$defs/name","title":"Label"}},"required":["from"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":45.8,\"lon\":16}}}]}","calls":[{"name":"t","arguments":{"from":{"lat":45.8,"lon":16}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":0,\"lon\":0},\"to\":{\"lon\":1,\"lat\":1},\"label\":\"x\"}}]}","calls":[{"name":"t","arguments":{"from":{"lat":0,"lon":0},"to":{"lon":1,"lat":1},"label":"x"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":91,\"lon\":0}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/from/lat"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":1}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/from/lon"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":1,\"lon\":1},\"label\":\"\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/label"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"from\":{\"lat\":1,\"lon\":1},\"to\":\"x\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/to"}
+      ]
+    },
+    {
+      "name": "ref-to-property",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"integer","minimum":1},"b":{"$ref":"#/properties/a"},"c":{"type":"array","items":{"$ref":"#/properties/a"}}},"required":["b"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"b\":1}}]}","calls":[{"name":"t","arguments":{"b":1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":2,\"b\":3,\"c\":[4,5]}}]}","calls":[{"name":"t","arguments":{"a":2,"b":3,"c":[4,5]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"b\":0}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/b"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"b\":1,\"c\":[1,0]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/c/1"}
+      ]
+    },
+    {
+      "name": "ref-chain",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/c"},"c":{"type":"boolean"}},"properties":{"x":{"$ref":"#/$defs/a"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":true}}]}","calls":[{"name":"t","arguments":{"x":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-escaped-pointer",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a/b":{"type":"string"},"m~n":{"type":"integer"}},"properties":{"x":{"$ref":"#/$defs/a~1b"},"y":{"$ref":"#/$defs/m~0n"}},"required":["x","y"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":\"s\",\"y\":1}}]}","calls":[{"name":"t","arguments":{"x":"s","y":1}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1,\"y\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":\"s\",\"y\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/y"}
+      ]
+    },
+    {
+      "name": "nested-defs",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"o":{"type":"object","$defs":{"d":{"type":"string","const":"k"}},"properties":{"p":{"$ref":"#/properties/o/$defs/d"}},"required":["p"],"additionalProperties":false}},"required":["o"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"o\":{\"p\":\"k\"}}}]}","calls":[{"name":"t","arguments":{"o":{"p":"k"}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"o\":{\"p\":\"j\"}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/o/p"}
+      ]
+    },
+    {
+      "name": "unused-def",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"never":{"type":"integer"}},"properties":{"a":{"type":"string"}},"required":["a"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\"}}]}","calls":[{"name":"t","arguments":{"a":"x"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":\"x\",\"never\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/never"}
+      ]
+    },
+    {
+      "name": "ref-literal-percent",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"50%":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/50%"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-space",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a%20b":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/a%20b"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-slash",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"a%2Fb":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/a%2Fb"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-tilde",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"%7E1":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/%7E1"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "ref-literal-escaped-byte",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"%FF":{"type":"null"}},"properties":{"x":{"$ref":"#/$defs/%FF"}},"required":["x"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":null}}]}","calls":[{"name":"t","arguments":{"x":null}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"x\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/x"}
+      ]
+    },
+    {
+      "name": "annotations",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","title":"Root","description":"Arguments.","$comment":"root","properties":{"v":{"type":"string","$comment":"c","default":"d","deprecated":true,"description":"Value.","examples":["e",{"deep":[1,2]}],"readOnly":false,"title":"T","writeOnly":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"not d or e\"}}]}","calls":[{"name":"t","arguments":{"v":"not d or e"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "annotations-on-every-type",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"o":{"type":"object","additionalProperties":false,"title":"o","default":{}},"a":{"type":"array","items":{"type":"null","title":"i"},"description":"a","examples":[[]]},"i":{"type":"integer","default":5,"deprecated":false},"n":{"type":"number","writeOnly":true},"b":{"type":"boolean","readOnly":true}},"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"o\":{},\"a\":[null],\"i\":6,\"n\":1,\"b\":true}}]}","calls":[{"name":"t","arguments":{"o":{},"a":[null],"i":6,"n":1,"b":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{}}]}","calls":[{"name":"t","arguments":{}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"o\":{\"x\":1}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/o/x"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\":[0]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a/0"}
+      ]
+    },
+    {
+      "name": "odd-property-names",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a b":{"type":"integer"},"a/b":{"type":"integer"},"m~n":{"type":"integer"},"quote\"d":{"type":"integer"},"back\\slash":{"type":"integer"},"čćž":{"type":"integer"},"emoji😀":{"type":"integer"},"$ref":{"type":"integer"},"type":{"type":"integer"},"":{"type":"integer"}},"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a b\":0,\"a/b\":1,\"m~n\":2,\"quote\\\"d\":3,\"back\\\\slash\":4,\"čćž\":5,\"emoji😀\":6,\"$ref\":7,\"type\":8,\"\":9}}]}","calls":[{"name":"t","arguments":{"a b":0,"a/b":1,"m~n":2,"quote\"d":3,"back\\slash":4,"čćž":5,"emoji😀":6,"$ref":7,"type":8,"":9}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a\\u0020b\":1,\"\\u010d\\u0107\\u017e\":2,\"emoji\\ud83d\\ude00\":3,\"a\\/b\":4}}]}","calls":[{"name":"t","arguments":{"a\u0020b":1,"\u010d\u0107\u017e":2,"emoji\ud83d\ude00":3,"a\/b":4}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a b\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a b"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a/b\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a~1b"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"m~n\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/m~0n"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"čćž\":\"1\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/čćž"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"a_b\":1}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/a_b"}
+      ]
+    },
+    {
+      "name": "non-ascii-values-and-required",
+      "tools": [
+        {"name":"t","description":"Vrijeme u gradu — 天気.","parameters":{"type":"object","properties":{"město":{"type":"string","enum":["Plzeň","東京"]}},"required":["město"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"město\":\"東京\"}}]}","calls":[{"name":"t","arguments":{"město":"東京"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"m\\u011bsto\":\"Plze\\u0148\"}}]}","calls":[{"name":"t","arguments":{"m\u011bsto":"Plze\u0148"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"město\":\"Plzen\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/město"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"mesto\":\"東京\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/mesto"}
+      ]
+    },
+    {
+      "name": "tool-name-characters",
+      "tools": [
+        {"name":"_A.b-9","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean"}},"required":["v"],"additionalProperties":false}},
+        {"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"_A.b-9\",\"arguments\":{\"v\":true}}]}","calls":[{"name":"_A.b-9","arguments":{"v":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"arguments\":{\"v\":false}}]}","calls":[{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","arguments":{"v":false}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"_A\\u002eb-9\",\"arguments\":{\"v\":true}}]}","calls":[{"name":"_A.b-9","arguments":{"v":true}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"_a.b-9\",\"arguments\":{\"v\":true}}]}","error":"UnknownTool","pointer":"/tool_calls/0/name"}
+      ]
+    },
+    {
+      "name": "weather-envelope",
+      "tools": [
+        {"name":"get_weather","description":"Gets weather.","parameters":{"type":"object","properties":{"city":{"type":"string","minLength":1,"maxLength":64,"description":"City."},"unit":{"type":"string","enum":["celsius","fahrenheit"]},"days":{"type":"integer","minimum":1,"maximum":7},"alerts":{"type":"boolean"},"tags":{"type":"array","items":{"type":"string","maxLength":20},"maxItems":3},"at":{"type":"object","properties":{"lat":{"type":"number","minimum":-90,"maximum":90},"lon":{"type":"number","minimum":-180,"maximum":180}},"required":["lat","lon"],"additionalProperties":false}},"required":["city","unit"],"additionalProperties":false}},
+        {"name":"search","description":"Searches.","parameters":{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":128},"limit":{"type":"integer","minimum":1,"maximum":10}},"required":["query"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Split\",\"unit\":\"fahrenheit\",\"days\":3,\"alerts\":false,\"tags\":[\"a\",\"b\"],\"at\":{\"lat\":43.5,\"lon\":16.44}}}]}","calls":[{"name":"get_weather","arguments":{"city":"Split","unit":"fahrenheit","days":3,"alerts":false,"tags":["a","b"],"at":{"lat":43.5,"lon":16.44}}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","calls":[{"name":"search","arguments":{"query":"news","limit":3}}]},
+        {"reply":" \t\r\n{ \"tool_calls\" :\n[ {\r\n\"name\" : \"get_weather\" ,\t\"arguments\" : { \"city\" : \"Zagreb\" , \"unit\" : \"celsius\" } } ] }\n ","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"reply":"{\"tool_calls\":[{\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"},\"name\":\"get_weather\"}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"reply":"{\"tool\\u005fcalls\":[{\"n\\u0061me\":\"get\\u005fweather\",\"argument\\u0073\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"choice":"required","reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"choice":"named:get_weather","reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"choice":"named:search","reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","calls":[{"name":"search","arguments":{"query":"news","limit":3}}]},
+        {"reply":"{\"text\":\"Hello.\"}","text":"Hello."},
+        {"reply":"  {\n  \"text\" : \"  padded  \"\n  }  ","text":"  padded  "},
+        {"reply":"{\"text\":\"a\\n\\t\\\"\\\\\\/\\b\\f\\r\\u0041\\uD83D\\uDE00z\"}","text":"a\n\t\"\\/\b\f\rA😀z"},
+        {"reply":"{\"text\":\"čćžšđ 😀 東京\"}","text":"čćžšđ 😀 東京"},
+        {"reply":"{\"te\\u0078t\":\"x\"}","text":"x"},
+        {"reply":"{\"text\":\"{\\\"tool_calls\\\":[]}\"}","text":"{\"tool_calls\":[]}"},
+        {"choice":"none","reply":"{\"text\":\"ok\"}","text":"ok"},
+        {"reply":"","error":"EmptyOutput","pointer":""},
+        {"reply":" \r\n\t ","error":"EmptyOutput","pointer":""},
+        {"reply":"{\"text\":\"a\"","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\"}}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\"} {\"text\":\"b\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\"} thanks","error":"MalformedJson","pointer":""},
+        {"reply":"Sure! {\"text\":\"a\"}","error":"MalformedJson","pointer":""},
+        {"reply":"```json\n{\"text\":\"a\"}\n```","error":"MalformedJson","pointer":""},
+        {"reply":"{'text':'a'}","error":"MalformedJson","pointer":""},
+        {"reply":"{text:\"a\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\",}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\"/*c*/}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\nb\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\\qb\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"a\\u12G4\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"text\":\"\\uD800\"}","error":"MalformedJson","pointer":"/text"},
+        {"reply":"{\"text\":\"\\uDC00\"}","error":"MalformedJson","pointer":"/text"},
+        {"reply":"{\"text\":\"\\uD800x\"}","error":"MalformedJson","pointer":"/text"},
+        {"reply":"{\"\\uD800\":\"a\"}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"days\":01}}]}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"days\":+1}}]}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"days\":NaN}}]}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",}}]}","error":"MalformedJson","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"\\uD800\",\"arguments\":{}}]}","error":"MalformedJson","pointer":"/tool_calls/0/name"},
+        {"reply":"[{\"text\":\"a\"}]","error":"ExpectedObject","pointer":""},
+        {"reply":"\"text\"","error":"ExpectedObject","pointer":""},
+        {"reply":"42","error":"ExpectedObject","pointer":""},
+        {"reply":"null","error":"ExpectedObject","pointer":""},
+        {"reply":"true","error":"ExpectedObject","pointer":""},
+        {"reply":"{}","error":"UnknownProperty","pointer":""},
+        {"reply":"{\"text\":\"a\",\"refusal\":\"b\"}","error":"UnknownProperty","pointer":""},
+        {"reply":"{\"text\":\"a\",\"extra\":true}","error":"UnknownProperty","pointer":""},
+        {"reply":"{\"Text\":\"a\"}","error":"UnknownProperty","pointer":"/Text"},
+        {"reply":"{\"tool_call\":[]}","error":"UnknownProperty","pointer":"/tool_call"},
+        {"reply":"{\"a/b\":1}","error":"UnknownProperty","pointer":"/a~1b"},
+        {"reply":"{\"text\":\"a\",\"text\":\"b\"}","error":"DuplicateProperty","pointer":"/text"},
+        {"reply":"{\"text\":\"a\",\"te\\u0078t\":\"b\"}","error":"DuplicateProperty","pointer":"/text"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"DuplicateProperty","pointer":"/tool_calls/0/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{},\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"DuplicateProperty","pointer":"/tool_calls/0/arguments"},
+        {"reply":"{\"text\":1}","error":"InvalidPropertyType","pointer":"/text"},
+        {"reply":"{\"text\":null}","error":"InvalidPropertyType","pointer":"/text"},
+        {"reply":"{\"text\":[\"a\"]}","error":"InvalidPropertyType","pointer":"/text"},
+        {"reply":"{\"tool_calls\":{}}","error":"InvalidPropertyType","pointer":"/tool_calls"},
+        {"reply":"{\"tool_calls\":null}","error":"InvalidPropertyType","pointer":"/tool_calls"},
+        {"reply":"{\"tool_calls\":[{\"name\":1,\"arguments\":{}}]}","error":"InvalidPropertyType","pointer":"/tool_calls/0/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":null,\"arguments\":{}}]}","error":"InvalidPropertyType","pointer":"/tool_calls/0/name"},
+        {"reply":"{\"text\":\"\"}","error":"EmptyText","pointer":"/text"},
+        {"reply":"{\"text\":\" \\n\\t \"}","error":"EmptyText","pointer":"/text"},
+        {"reply":"{\"refusal\":\"No.\"}","error":"RefusalNotAllowed","pointer":"/refusal"},
+        {"reply":"{\"tool_calls\":[]}","error":"EmptyToolCalls","pointer":"/tool_calls"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"TooManyToolCalls","pointer":"/tool_calls"},
+        {"reply":"{\"tool_calls\":[1]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[[]]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{}]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\"}]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{\"arguments\":{}}]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3},\"id\":1}]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{\"Name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"InvalidToolCall","pointer":"/tool_calls/0"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_Weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","error":"UnknownTool","pointer":"/tool_calls/0/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"\",\"arguments\":{}}]}","error":"UnknownTool","pointer":"/tool_calls/0/name"},
+        {"choice":"named:get_weather","reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"WrongTool","pointer":"/tool_calls/0/name"},
+        {"choice":"named:get_weather","reply":"{\"tool_calls\":[{\"name\":\"nope\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"WrongTool","pointer":"/tool_calls/0/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":\"news\"}]}","error":"InvalidArguments","pointer":"/tool_calls/0/arguments"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":[]}]}","error":"InvalidArguments","pointer":"/tool_calls/0/arguments"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":null}]}","error":"InvalidArguments","pointer":"/tool_calls/0/arguments"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":\"{\\\"query\\\":\\\"a\\\"}\"}]}","error":"InvalidArguments","pointer":"/tool_calls/0/arguments"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"unit\":\"celsius\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/city"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"\",\"unit\":\"celsius\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/city"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"kelvin\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/unit"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"days\":8}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/days"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"tags\":[\"a\",\"b\",\"c\",\"d\"]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/tags"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"at\":{\"lat\":1,\"lon\":181}}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/at/lon"},
+        {"choice":"required","reply":"{\"text\":\"hi\"}","error":"ToolCallsRequired","pointer":"/text"},
+        {"choice":"named:search","reply":"{\"text\":\"hi\"}","error":"ToolCallsRequired","pointer":"/text"},
+        {"choice":"none","reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","error":"ToolCallsNotAllowed","pointer":"/tool_calls"},
+        {"choice":"required","reply":"{\"refusal\":\"No.\"}","error":"RefusalNotAllowed","pointer":"/refusal"}
+      ],
+      "saved": [
+        {"index":0,"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},
+        {"index":0,"name":"get_weather","arguments":{"city":"Split","unit":"fahrenheit","days":3,"alerts":false,"tags":["a","b"],"at":{"lat":43.5,"lon":16.44}}},
+        {"index":0,"name":"search","arguments":{"query":"x"}}
+      ]
+    },
+    {
+      "name": "refusals-and-several-calls",
+      "options": {"AllowRefusal":true,"MaxCallsPerTurn":3},
+      "tools": [
+        {"name":"get_weather","description":"Gets weather.","parameters":{"type":"object","properties":{"city":{"type":"string","minLength":1,"maxLength":64,"description":"City."},"unit":{"type":"string","enum":["celsius","fahrenheit"]},"days":{"type":"integer","minimum":1,"maximum":7},"alerts":{"type":"boolean"},"tags":{"type":"array","items":{"type":"string","maxLength":20},"maxItems":3},"at":{"type":"object","properties":{"lat":{"type":"number","minimum":-90,"maximum":90},"lon":{"type":"number","minimum":-180,"maximum":180}},"required":["lat","lon"],"additionalProperties":false}},"required":["city","unit"],"additionalProperties":false}},
+        {"name":"search","description":"Searches.","parameters":{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":128},"limit":{"type":"integer","minimum":1,"maximum":10}},"required":["query"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},{"name":"search","arguments":{"query":"news","limit":3}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Split\",\"unit\":\"fahrenheit\",\"days\":3,\"alerts\":false,\"tags\":[\"a\",\"b\"],\"at\":{\"lat\":43.5,\"lon\":16.44}}},{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},{"name":"get_weather","arguments":{"city":"Split","unit":"fahrenheit","days":3,"alerts":false,"tags":["a","b"],"at":{"lat":43.5,"lon":16.44}}},{"name":"search","arguments":{"query":"news","limit":3}}]},
+        {"choice":"required","reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}},{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","calls":[{"name":"search","arguments":{"query":"news","limit":3}},{"name":"search","arguments":{"query":"news","limit":3}}]},
+        {"reply":" { \"tool_calls\" : [ {\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}} , {\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"},\"name\":\"get_weather\"} ] } ","calls":[{"name":"search","arguments":{"query":"news","limit":3}},{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"choice":"named:get_weather","reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","calls":[{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]},
+        {"choice":"named:get_weather","reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"WrongTool","pointer":"/tool_calls/1/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"nope\",\"arguments\":{}}]}","error":"UnknownTool","pointer":"/tool_calls/1/name"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"search\",\"arguments\":{}}]}","error":"SchemaViolation","pointer":"/tool_calls/1/arguments/query"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"search\",\"arguments\":1}]}","error":"InvalidArguments","pointer":"/tool_calls/1/arguments"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}},null]}","error":"InvalidToolCall","pointer":"/tool_calls/1"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}},{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\"}}]}","error":"TooManyToolCalls","pointer":"/tool_calls"},
+        {"reply":"{\"refusal\":\"Not available.\"}","refusal":"Not available."},
+        {"reply":" {\n\"refusal\" : \"Ne mogu. \\ud83d\\ude42\" } ","refusal":"Ne mogu. 🙂"},
+        {"choice":"none","reply":"{\"refusal\":\"No.\"}","refusal":"No."},
+        {"reply":"{\"text\":\"Yes.\"}","text":"Yes."},
+        {"reply":"{\"refusal\":\"\"}","error":"EmptyRefusal","pointer":"/refusal"},
+        {"reply":"{\"refusal\":\"   \"}","error":"EmptyRefusal","pointer":"/refusal"},
+        {"reply":"{\"refusal\":false}","error":"InvalidPropertyType","pointer":"/refusal"},
+        {"reply":"{\"refusal\":\"\\uDFFF\"}","error":"MalformedJson","pointer":"/refusal"},
+        {"reply":"{\"refusal\":\"No.\",\"refusal\":\"No.\"}","error":"DuplicateProperty","pointer":"/refusal"},
+        {"choice":"named:search","reply":"{\"refusal\":\"No.\"}","error":"RefusalNotAllowed","pointer":"/refusal"}
+      ],
+      "saved": [
+        {"index":0,"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},
+        {"index":1,"name":"search","arguments":{"query":"news","limit":3}},
+        {"index":2,"name":"get_weather","arguments":{"city":"Split","unit":"fahrenheit","days":3,"alerts":false,"tags":["a","b"],"at":{"lat":43.5,"lon":16.44}}}
+      ]
+    },
+    {
+      "name": "no-tools",
+      "options": {"AllowRefusal":true},
+      "tools": [],
+      "replies": [
+        {"reply":"{\"text\":\"Only text.\"}","text":"Only text."},
+        {"reply":"{\"refusal\":\"No.\"}","refusal":"No."},
+        {"reply":"{\"tool_calls\":[{\"name\":\"search\",\"arguments\":{\"query\":\"news\",\"limit\":3}}]}","error":"ToolCallsNotAllowed","pointer":"/tool_calls"}
+      ]
+    },
+    {
+      "name": "small-text-limits",
+      "options": {"AllowRefusal":true,"Limits":{"MaxFinalTextCharacters":5,"MaxRefusalCharacters":3}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"text\":\"héllo\"}","text":"héllo"},
+        {"reply":"{\"text\":\"😀😀😀😀😀\"}","text":"😀😀😀😀😀"},
+        {"reply":"{\"refusal\":\"abc\"}","refusal":"abc"},
+        {"reply":"{\"refusal\":\"😀😀😀\"}","refusal":"😀😀😀"},
+        {"reply":"{\"text\":\"héllo!\"}","error":"TextTooLarge","pointer":"/text"},
+        {"reply":"{\"refusal\":\"abcd\"}","error":"RefusalTooLarge","pointer":"/refusal"}
+      ]
+    },
+    {
+      "name": "small-envelope-limit",
+      "options": {"Limits":{"MaxEnvelopeCharacters":40}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+        {"reply":"{\"text\":\"x\"}","text":"x"},
+        {"reply":"{\"text\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}","error":"OutputTooLarge","pointer":""},
+        {"reply":"{\"text\":\"a\"}                             ","error":"OutputTooLarge","pointer":""},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"a\"}}]}","error":"OutputTooLarge","pointer":""}
+      ]
+    },
+    {
+      "name": "small-string-limit",
+      "options": {"Limits":{"MaxGeneratedStringCharacters":3}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":100}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abc\"}}]}","calls":[{"name":"t","arguments":{"v":"abc"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"\"}}]}","calls":[{"name":"t","arguments":{"v":""}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"abcd\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "small-array-limit",
+      "options": {"Limits":{"MaxGeneratedArrayItems":2}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"null"},"maxItems":100}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[null,null]}}]}","calls":[{"name":"t","arguments":{"v":[null,null]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[null,null,null]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "small-number-limit",
+      "options": {"Limits":{"MaxGeneratedNumberCharacters":4}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1234}}]}","calls":[{"name":"t","arguments":{"v":1234}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1.5}}]}","calls":[{"name":"t","arguments":{"v":-1.5}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1e10}}]}","calls":[{"name":"t","arguments":{"v":1e10}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":12345}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.000}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":-1234}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "default-string-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]}","calls":[{"name":"t","arguments":{"v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "default-array-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"integer"}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}}]}","calls":[{"name":"t","arguments":{"v":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "default-number-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":10000000000000000000000000000}}]}","calls":[{"name":"t","arguments":{"v":10000000000000000000000000000}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}]}","calls":[{"name":"t","arguments":{"v":1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "large-limits",
+      "options": {"Limits":{"MaxGeneratedStringCharacters":4000,"MaxEnvelopeCharacters":100000}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t\",\"arguments\":{\"v\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}]}","calls":[{"name":"t","arguments":{"v":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]}
+      ]
+    },
+    {
+      "name": "sixteen-tools",
+      "tools": [
+        {"name":"t0","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":0}},"required":["v"],"additionalProperties":false}},
+        {"name":"t1","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":1}},"required":["v"],"additionalProperties":false}},
+        {"name":"t2","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":2}},"required":["v"],"additionalProperties":false}},
+        {"name":"t3","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":3}},"required":["v"],"additionalProperties":false}},
+        {"name":"t4","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":4}},"required":["v"],"additionalProperties":false}},
+        {"name":"t5","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":5}},"required":["v"],"additionalProperties":false}},
+        {"name":"t6","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":6}},"required":["v"],"additionalProperties":false}},
+        {"name":"t7","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":7}},"required":["v"],"additionalProperties":false}},
+        {"name":"t8","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":8}},"required":["v"],"additionalProperties":false}},
+        {"name":"t9","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":9}},"required":["v"],"additionalProperties":false}},
+        {"name":"t10","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":10}},"required":["v"],"additionalProperties":false}},
+        {"name":"t11","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":11}},"required":["v"],"additionalProperties":false}},
+        {"name":"t12","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":12}},"required":["v"],"additionalProperties":false}},
+        {"name":"t13","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":13}},"required":["v"],"additionalProperties":false}},
+        {"name":"t14","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":14}},"required":["v"],"additionalProperties":false}},
+        {"name":"t15","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":15}},"required":["v"],"additionalProperties":false}}
+      ],
+      "replies": [
+        {"reply":"{\"tool_calls\":[{\"name\":\"t0\",\"arguments\":{\"v\":0}}]}","calls":[{"name":"t0","arguments":{"v":0}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t15\",\"arguments\":{\"v\":15}}]}","calls":[{"name":"t15","arguments":{"v":15}}]},
+        {"reply":"{\"tool_calls\":[{\"name\":\"t3\",\"arguments\":{\"v\":4}}]}","error":"SchemaViolation","pointer":"/tool_calls/0/arguments/v"}
+      ]
+    },
+    {
+      "name": "limit-zero-calls",
+      "options": {"MaxCallsPerTurn":0},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "limit-zero-tools",
+      "options": {"Limits":{"MaxTools":0}},
+      "tools": [],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "limit-negative",
+      "options": {"Limits":{"MaxSchemaDepth":-1}},
+      "tools": [],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "limit-number-characters",
+      "options": {"Limits":{"MaxGeneratedNumberCharacters":3}},
+      "tools": [],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "limit-calls-over-array-items",
+      "options": {"MaxCallsPerTurn":33},
+      "tools": [],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "limit-null",
+      "options": {"Limits":null},
+      "tools": [],
+      "diagnostics": [
+        {"code":"InvalidLimit","pointer":""}
+      ]
+    },
+    {
+      "name": "too-many-tools",
+      "options": {"Limits":{"MaxTools":1}},
+      "tools": [
+        {"name":"a","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"b","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"TooManyTools","pointer":""}
+      ]
+    },
+    {
+      "name": "seventeen-tools",
+      "tools": [
+        {"name":"t0","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t1","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t2","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t3","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t4","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t5","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t6","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t7","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t8","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t9","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t10","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t11","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t12","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t13","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t14","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t15","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"t16","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"TooManyTools","pointer":""}
+      ]
+    },
+    {
+      "name": "duplicate-tool-name",
+      "tools": [
+        {"name":"a","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},
+        {"name":"a","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"DuplicateToolName","pointer":""}
+      ]
+    },
+    {
+      "name": "tool-description-too-long",
+      "tools": [
+        {"name":"t","description":"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"DescriptionTooLong","pointer":""}
+      ]
+    },
+    {
+      "name": "parameter-description-too-long",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","description":"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"DescriptionTooLong","pointer":"/properties/v/description"}
+      ]
+    },
+    {
+      "name": "schema-too-large",
+      "options": {"Limits":{"MaxToolSchemaCharacters":20}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"SchemaTooLarge","pointer":""}
+      ]
+    },
+    {
+      "name": "missing-type",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"description":"x"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/type"}
+      ]
+    },
+    {
+      "name": "type-list",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/type"}
+      ]
+    },
+    {
+      "name": "unknown-type",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"int"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/type"}
+      ]
+    },
+    {
+      "name": "array-without-items",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/items"}
+      ]
+    },
+    {
+      "name": "tuple-items",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":[{"type":"string"}]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/items"}
+      ]
+    },
+    {
+      "name": "boolean-schema",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":true},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "description-not-text",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","description":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/description"}
+      ]
+    },
+    {
+      "name": "description-control-character",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","description":"a\nb"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/description"}
+      ]
+    },
+    {
+      "name": "properties-not-object",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","properties":[],"additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/properties"}
+      ]
+    },
+    {
+      "name": "defs-not-object",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":[],"properties":{"a":{"type":"string"}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/$defs"}
+      ]
+    },
+    {
+      "name": "unpaired-surrogate-description",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","description":"\ud800"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidSchema","pointer":"/properties/v/description"}
+      ]
+    },
+    {
+      "name": "duplicate-property",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"},"a":{"type":"string"}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"DuplicateSchemaProperty","pointer":"/properties/a"}
+      ]
+    },
+    {
+      "name": "duplicate-keyword",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"DuplicateSchemaProperty","pointer":"/properties/v/type"}
+      ]
+    },
+    {
+      "name": "root-string",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"string"}}
+      ],
+      "diagnostics": [
+        {"code":"NonObjectSchema","pointer":"/type"}
+      ]
+    },
+    {
+      "name": "root-integer",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"integer"}}
+      ],
+      "diagnostics": [
+        {"code":"NonObjectSchema","pointer":"/type"}
+      ]
+    },
+    {
+      "name": "root-boolean",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"boolean"}}
+      ],
+      "diagnostics": [
+        {"code":"NonObjectSchema","pointer":"/type"}
+      ]
+    },
+    {
+      "name": "root-null",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"null"}}
+      ],
+      "diagnostics": [
+        {"code":"NonObjectSchema","pointer":"/type"}
+      ]
+    },
+    {
+      "name": "root-array",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"array","items":{"type":"string"}}}
+      ],
+      "diagnostics": [
+        {"code":"NonObjectSchema","pointer":"/type"}
+      ]
+    },
+    {
+      "name": "open-object",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{}}}
+      ],
+      "diagnostics": [
+        {"code":"OpenObject","pointer":"/additionalProperties"}
+      ]
+    },
+    {
+      "name": "additional-properties-true",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","additionalProperties":true}}
+      ],
+      "diagnostics": [
+        {"code":"OpenObject","pointer":"/additionalProperties"}
+      ]
+    },
+    {
+      "name": "additional-properties-schema",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"OpenObject","pointer":"/properties/v/additionalProperties"}
+      ]
+    },
+    {
+      "name": "keyword-pattern",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","pattern":"a+"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/pattern"}
+      ]
+    },
+    {
+      "name": "keyword-format",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","format":"date"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/format"}
+      ]
+    },
+    {
+      "name": "keyword-contentEncoding",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/contentEncoding"}
+      ]
+    },
+    {
+      "name": "keyword-nullable",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","nullable":true}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/nullable"}
+      ]
+    },
+    {
+      "name": "keyword-x-hint",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","x-hint":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/x-hint"}
+      ]
+    },
+    {
+      "name": "keyword-anyOf",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","anyOf":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/anyOf"}
+      ]
+    },
+    {
+      "name": "keyword-oneOf",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","oneOf":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/oneOf"}
+      ]
+    },
+    {
+      "name": "keyword-allOf",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","allOf":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/allOf"}
+      ]
+    },
+    {
+      "name": "keyword-not",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","not":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/not"}
+      ]
+    },
+    {
+      "name": "keyword-if",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","if":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/if"}
+      ]
+    },
+    {
+      "name": "keyword-$id",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","$id":"urn:x"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/$id"}
+      ]
+    },
+    {
+      "name": "keyword-$anchor",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","$anchor":"a"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/$anchor"}
+      ]
+    },
+    {
+      "name": "keyword-definitions",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","definitions":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/definitions"}
+      ]
+    },
+    {
+      "name": "integer-with-exclusiveMinimum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","exclusiveMinimum":0}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/exclusiveMinimum"}
+      ]
+    },
+    {
+      "name": "integer-with-exclusiveMaximum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","exclusiveMaximum":9}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/exclusiveMaximum"}
+      ]
+    },
+    {
+      "name": "number-with-multipleOf",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","multipleOf":2}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/multipleOf"}
+      ]
+    },
+    {
+      "name": "array-with-uniqueItems",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"uniqueItems":true}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/uniqueItems"}
+      ]
+    },
+    {
+      "name": "array-with-prefixItems",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"prefixItems":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/prefixItems"}
+      ]
+    },
+    {
+      "name": "array-with-contains",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"contains":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/contains"}
+      ]
+    },
+    {
+      "name": "object-with-patternProperties",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","additionalProperties":false,"patternProperties":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/patternProperties"}
+      ]
+    },
+    {
+      "name": "object-with-minProperties",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","additionalProperties":false,"minProperties":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/minProperties"}
+      ]
+    },
+    {
+      "name": "object-with-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","additionalProperties":false,"enum":[{}]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/enum"}
+      ]
+    },
+    {
+      "name": "object-with-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","additionalProperties":false,"const":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "array-with-const",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"const":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "integer-with-minLength",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","minLength":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/minLength"}
+      ]
+    },
+    {
+      "name": "string-with-minimum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minimum":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/minimum"}
+      ]
+    },
+    {
+      "name": "string-with-items",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","items":{}}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/items"}
+      ]
+    },
+    {
+      "name": "boolean-with-additionalProperties",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean","additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/additionalProperties"}
+      ]
+    },
+    {
+      "name": "nested-dialect",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/$schema"}
+      ]
+    },
+    {
+      "name": "other-dialect",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/$schema"}
+      ]
+    },
+    {
+      "name": "ref-with-constraint",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"s":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/s","maxLength":1}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnsupportedKeyword","pointer":"/properties/a/maxLength"}
+      ]
+    },
+    {
+      "name": "minlength-over-maxlength",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minLength":3,"maxLength":2}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "minlength-over-plan-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minLength":2049}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "negative-minlength",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","minLength":-1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/minLength"}
+      ]
+    },
+    {
+      "name": "fractional-maxlength",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":1.5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "text-maxlength",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":"5"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "minitems-over-maxitems",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "minitems-over-plan-limit",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"minItems":33}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "negative-maxitems",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"},"maxItems":-1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxItems"}
+      ]
+    },
+    {
+      "name": "minimum-over-maximum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","minimum":2,"maximum":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "text-minimum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","minimum":"1"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/minimum"}
+      ]
+    },
+    {
+      "name": "huge-maximum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","maximum":1e400}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maximum"}
+      ]
+    },
+    {
+      "name": "empty-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":[]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum"}
+      ]
+    },
+    {
+      "name": "enum-not-list",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":"a"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum"}
+      ]
+    },
+    {
+      "name": "enum-repeats",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a","a"]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum/1"}
+      ]
+    },
+    {
+      "name": "enum-repeats-number",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"number","enum":[1,1.0]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum/1"}
+      ]
+    },
+    {
+      "name": "enum-wrong-type",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a",1]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum/1"}
+      ]
+    },
+    {
+      "name": "integer-enum-fraction",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","enum":[1,1.5]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum/1"}
+      ]
+    },
+    {
+      "name": "enum-none-inside-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2],"minimum":5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "enum-none-fits-length",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a"],"minLength":2}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "const-wrong-type",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"boolean","const":"true"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "const-outside-bounds",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":5,"maximum":4}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "const-outside-length",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","const":"ab","maxLength":1}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "const-not-in-enum",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["a"],"const":"b"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v"}
+      ]
+    },
+    {
+      "name": "enum-value-over-string-limit",
+      "options": {"Limits":{"MaxGeneratedStringCharacters":3}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["abcd","a"]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/enum/0"}
+      ]
+    },
+    {
+      "name": "const-over-number-limit",
+      "options": {"Limits":{"MaxGeneratedNumberCharacters":4}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","const":12345}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/const"}
+      ]
+    },
+    {
+      "name": "count-over-int32",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":2147483648}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "count-beyond-decimal",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":1e400}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "count-negative-fraction",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","maxLength":5.5}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidConstraint","pointer":"/properties/v/maxLength"}
+      ]
+    },
+    {
+      "name": "required-unknown",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["b"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidRequiredProperty","pointer":"/required"}
+      ]
+    },
+    {
+      "name": "required-not-list",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{},"required":"a","additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidRequiredProperty","pointer":"/required"}
+      ]
+    },
+    {
+      "name": "required-not-text",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{},"required":[1],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidRequiredProperty","pointer":"/required/0"}
+      ]
+    },
+    {
+      "name": "required-repeats",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["a","a"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidRequiredProperty","pointer":"/required/1"}
+      ]
+    },
+    {
+      "name": "required-without-properties",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","required":["a"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"InvalidRequiredProperty","pointer":"/required"}
+      ]
+    },
+    {
+      "name": "ref-missing",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"#/$defs/no"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnknownReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-remote",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"https://example.org/s.json"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnknownReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-anchor",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"#name"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnknownReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-bad-escape",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"#/$defs/a~2"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"UnknownReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-root",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"#"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"CircularReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-self",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"$ref":"#/properties/v"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"CircularReference","pointer":"/properties/v/$ref"}
+      ]
+    },
+    {
+      "name": "ref-cycle-in-defs",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"}},"additionalProperties":false}},"properties":{"a":{"type":"string"}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"CircularReference","pointer":"/$defs/n/properties/next/$ref"}
+      ]
+    },
+    {
+      "name": "too-deep",
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"SchemaTooDeep","pointer":"/properties/v/properties/v/properties/v/properties/v/properties/v/properties/v/properties/v/properties/v"}
+      ]
+    },
+    {
+      "name": "too-deep-small-limit",
+      "options": {"Limits":{"MaxSchemaDepth":2}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"SchemaTooDeep","pointer":"/properties/v/properties/v"}
+      ]
+    },
+    {
+      "name": "too-many-properties",
+      "options": {"Limits":{"MaxPropertiesPerObject":1}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"TooManyProperties","pointer":"/properties"}
+      ]
+    },
+    {
+      "name": "too-many-enum-values",
+      "options": {"Limits":{"MaxEnumValues":2}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2,3]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"TooManyEnumValues","pointer":"/properties/v/enum"}
+      ]
+    },
+    {
+      "name": "enum-text-too-long",
+      "options": {"Limits":{"MaxEnumTextCharacters":5}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","enum":["abc","def"]}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"EnumTextTooLong","pointer":"/properties/v/enum"}
+      ]
+    },
+    {
+      "name": "too-many-rules",
+      "options": {"Limits":{"MaxSchemaRules":2}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}},"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"TooManySchemaRules","pointer":""}
+      ]
+    },
+    {
+      "name": "catalog-too-large",
+      "options": {"Limits":{"MaxCatalogPromptCharacters":10}},
+      "tools": [
+        {"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"CatalogPromptTooLarge","pointer":""}
+      ]
+    },
+    {
+      "name": "two-problems",
+      "tools": [
+        {"name":"a","description":"Does one thing.","parameters":{"type":"object"}},
+        {"name":"b","description":"Does one thing.","parameters":{"type":"object","properties":{"v":{"type":"string","pattern":"x"}},"required":["v"],"additionalProperties":false}}
+      ],
+      "diagnostics": [
+        {"code":"OpenObject","pointer":"/additionalProperties"},
+        {"code":"UnsupportedKeyword","pointer":"/properties/v/pattern"}
+      ]
+    }
+  ]
+}

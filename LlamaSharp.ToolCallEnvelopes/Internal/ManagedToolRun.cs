@@ -82,20 +82,19 @@ internal sealed class ManagedToolRun
         ToolEnvelopeTurn firstAttempt)
     {
         var turn = firstAttempt;
-        ToolEnvelopeError? lastError = null;
-        var lastOutput = string.Empty;
+        AttemptResult.Rejected? lastRejection = null;
 
-        for (var attemptIndex = 0; attemptIndex < _options.MaxAttemptsPerTurn; attemptIndex++)
+        for (var attemptIndex = 0; ; attemptIndex++)
         {
             var position = new RunPosition(turnIndex, attemptIndex);
-            if (attemptIndex > 0)
+            if (lastRejection is not null)
             {
                 turn = _plan.CreateRepairTurn(
                     _systemPrompt,
                     _history,
                     _choice,
-                    lastError!,
-                    lastOutput);
+                    lastRejection.Error,
+                    lastRejection.Output);
             }
 
             var attempt = await InferAttemptAsync(turn, position).ConfigureAwait(false);
@@ -105,8 +104,6 @@ internal sealed class ManagedToolRun
                     return new TurnResult.Failed(failed.Result);
 
                 case AttemptResult.Rejected rejected:
-                    lastError = rejected.Error;
-                    lastOutput = rejected.Output;
                     var rejectionObserverFailure = await ObserveAsync(
                         new ToolRunEvent.AttemptRejected(
                             position.TurnIndex,
@@ -114,6 +111,19 @@ internal sealed class ManagedToolRun
                             rejected.Error)).ConfigureAwait(false);
                     if (rejectionObserverFailure is not null)
                         return new TurnResult.Failed(rejectionObserverFailure);
+                    if (attemptIndex + 1 >= _options.MaxAttemptsPerTurn)
+                    {
+                        return new TurnResult.Failed(Fail(
+                            ToolRunFailureCode.InvalidModelOutput,
+                            ToolRunFailureMessages.InvalidModelOutput(
+                                position,
+                                _options.MaxAttemptsPerTurn,
+                                rejected.Error),
+                            position,
+                            envelopeError: rejected.Error));
+                    }
+
+                    lastRejection = rejected;
                     break;
 
                 case AttemptResult.Accepted accepted:
@@ -127,16 +137,6 @@ internal sealed class ManagedToolRun
                         : new TurnResult.Failed(acceptanceObserverFailure);
             }
         }
-
-        var finalPosition = new RunPosition(turnIndex, _options.MaxAttemptsPerTurn - 1);
-        return new TurnResult.Failed(Fail(
-            ToolRunFailureCode.InvalidModelOutput,
-            ToolRunFailureMessages.InvalidModelOutput(
-                finalPosition,
-                _options.MaxAttemptsPerTurn,
-                lastError!),
-            finalPosition,
-            envelopeError: lastError));
     }
 
     private async Task<AttemptResult> InferAttemptAsync(
@@ -154,7 +154,8 @@ internal sealed class ManagedToolRun
         using var inferenceCancellation = CancellationTokenSource.CreateLinkedTokenSource(
             _cancellationToken);
         IAsyncEnumerator<string>? enumerator = null;
-        Exception? inferenceException = null;
+        Exception? readingException = null;
+        Exception? closingException = null;
         ToolRunResult.Failed? observerFailure = null;
         ToolEnvelopeError? earlyError = null;
 
@@ -208,15 +209,9 @@ internal sealed class ManagedToolRun
                     break;
             }
         }
-        catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (OperationCanceledException) when (inferenceCancellation.IsCancellationRequested)
-        {
-        }
         catch (Exception exception)
         {
-            inferenceException = exception;
+            readingException = exception;
         }
 
         if (enumerator is not null)
@@ -225,32 +220,44 @@ internal sealed class ManagedToolRun
             {
                 await enumerator.DisposeAsync().ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (
-                inferenceCancellation.IsCancellationRequested
-                && !_cancellationToken.IsCancellationRequested)
-            {
-            }
-            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
-            {
-            }
             catch (Exception exception)
             {
-                inferenceException ??= exception;
+                closingException = exception;
             }
         }
 
-        _cancellationToken.ThrowIfCancellationRequested();
+        // A cancellation says nothing by itself: what it holds, or else what closing the stream
+        // threw, is the cause.
+        var thrownWhileReading = readingException is OperationCanceledException cancellation
+            ? cancellation.InnerException
+            : readingException;
+        ThrowIfCancelled(thrownWhileReading ?? closingException);
 
         if (observerFailure is not null)
             return new AttemptResult.Failed(observerFailure);
+
+        // An early error means we cancelled the inference ourselves, so a stream that ends its
+        // closing with a cancellation is only answering that.
+        if (earlyError is not null && closingException is OperationCanceledException)
+            closingException = null;
+
+        var inferenceException = readingException ?? closingException;
         if (inferenceException is not null)
         {
+            var message = ToolRunFailureMessages.Inference(
+                position,
+                inferenceException,
+                ExceptionDetail(inferenceException));
+            if (readingException is not null && closingException is not null)
+            {
+                message += ToolRunFailureMessages.ClosingAlsoFailed(
+                    closingException,
+                    ExceptionDetail(closingException));
+            }
+
             return new AttemptResult.Failed(Fail(
                 ToolRunFailureCode.InferenceFailed,
-                ToolRunFailureMessages.Inference(
-                    position,
-                    inferenceException,
-                    ExceptionDetail(inferenceException)),
+                message,
                 position,
                 exception: inferenceException));
         }
@@ -258,8 +265,8 @@ internal sealed class ManagedToolRun
             return new AttemptResult.Rejected(earlyError, reader.RawOutput);
 
         return reader.TryComplete(out var outcome, out var error)
-            ? new AttemptResult.Accepted(outcome!)
-            : new AttemptResult.Rejected(error!, reader.RawOutput);
+            ? new AttemptResult.Accepted(outcome)
+            : new AttemptResult.Rejected(error, reader.RawOutput);
     }
 
     private async Task<ToolRunResult.Failed?> DispatchAsync(
@@ -289,6 +296,7 @@ internal sealed class ManagedToolRun
             }
             catch (Exception exception)
             {
+                ThrowIfCancelled(exception);
                 return Fail(
                     ToolRunFailureCode.ToolExecutionFailed,
                     ToolRunFailureMessages.ToolExecution(
@@ -355,6 +363,7 @@ internal sealed class ManagedToolRun
         }
         catch (Exception exception)
         {
+            ThrowIfCancelled(exception);
             var position = new RunPosition(update.TurnIndex, update.AttemptIndex);
             return Fail(
                 ToolRunFailureCode.ObserverFailed,
@@ -366,6 +375,20 @@ internal sealed class ManagedToolRun
                 position,
                 exception: exception);
         }
+    }
+
+    // Cancelled by the caller: that is the answer, with what a callback threw instead kept inside.
+    private void ThrowIfCancelled(Exception? cause)
+    {
+        if (!_cancellationToken.IsCancellationRequested)
+            return;
+        if (cause is null or OperationCanceledException)
+            _cancellationToken.ThrowIfCancellationRequested();
+
+        throw new OperationCanceledException(
+            "The run was cancelled, and what it had called then threw the inner exception.",
+            cause,
+            _cancellationToken);
     }
 
     private ToolRunResult.Completed Complete(ToolEnvelopeOutcome.Final outcome)
@@ -447,11 +470,22 @@ internal sealed class ManagedToolRun
     private static ReadOnlyCollection<T> Snapshot<T>(IEnumerable<T> values) =>
         Array.AsReadOnly(values.ToArray());
 
-    private string ExceptionDetail(Exception exception) =>
-        _plan.CreateDiagnosticPreview(
-            string.IsNullOrWhiteSpace(exception.Message)
-                ? "The exception supplied no message."
-                : exception.Message);
+    private string ExceptionDetail(Exception exception)
+    {
+        string message;
+        try
+        {
+            message = exception.Message;
+        }
+        catch (Exception unreadable)
+        {
+            message = $"{exception.GetType().Name} has no readable message: "
+                      + $"reading it threw {unreadable.GetType().Name}.";
+        }
+
+        return _plan.CreateDiagnosticPreview(
+            string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
+    }
 
     private abstract record AttemptResult
     {

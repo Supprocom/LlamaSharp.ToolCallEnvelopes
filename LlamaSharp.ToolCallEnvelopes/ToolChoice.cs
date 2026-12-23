@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace LlamaSharp.ToolCallEnvelopes;
 
 /// <summary>Describes what the model may return for one turn.</summary>
@@ -41,6 +43,9 @@ public sealed class ToolChoice : IEquatable<ToolChoice>
 
     /// <summary>The required tool name for <see cref="ToolChoiceKind.Named"/>.</summary>
     public string? ToolName { get; }
+
+    internal string RequiredToolName =>
+        ToolName ?? throw new UnreachableException("A Named tool choice has a tool name.");
 
     /// <summary>Requires the model to request <paramref name="toolName"/>.</summary>
     public static ToolChoice Named(string toolName)

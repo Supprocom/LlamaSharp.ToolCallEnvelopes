@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -97,28 +98,29 @@ internal static class GrammarBuilder
 
             AddSharedRules();
             var output = new StringBuilder();
-            output.Append("root ::= ").AppendJoin(" | ", rootAlternatives).AppendLine();
+            // Line ends are written one by one: a literal may hold U+2028, U+2029 or U+0085.
+            output.Append("root ::= ").AppendJoin(" | ", rootAlternatives).Append('\n');
             foreach (var (name, body) in _rules)
-                output.Append(name).Append(" ::= ").Append(body).AppendLine();
+                output.Append(name).Append(" ::= ").Append(body).Append('\n');
 
             if (_usesJsonCharacter)
             {
-                output.AppendLine(
+                output.Append(
                     "json-char ::= [^\"\\\\\\x00-\\x1F] "
                     + "| \"\\\\\" ( \"\\\"\" | \"\\\\\" | \"/\" | \"b\" | \"f\" | \"n\" | \"r\" | \"t\" ) "
-                    + "| unicode-bmp | unicode-pair");
-                output.AppendLine(
+                    + "| unicode-bmp | unicode-pair\n");
+                output.Append(
                     "unicode-bmp ::= \"\\\\\" \"u\" "
                     + "( [0-9a-cA-C] hex hex hex | [dD] [0-7] hex hex "
-                    + "| [e-fE-F] hex hex hex )");
-                output.AppendLine(
+                    + "| [e-fE-F] hex hex hex )\n");
+                output.Append(
                     "unicode-pair ::= \"\\\\\" \"u\" [dD] [89aAbB] hex hex "
-                    + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex");
-                output.AppendLine("hex ::= [0-9a-fA-F]");
+                    + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex\n");
+                output.Append("hex ::= [0-9a-fA-F]\n");
             }
 
-            output.AppendLine("gap ::= [ \\t]?");
-            return output.ToString().ReplaceLineEndings("\n");
+            output.Append("gap ::= [ \\t]?\n");
+            return output.ToString();
         }
 
         private void AddSharedRules()
@@ -128,11 +130,11 @@ internal static class GrammarBuilder
                 var maximum = _options.Limits.MaxGeneratedNumberCharacters;
                 AddRule(
                     "integer-value",
-                    UnsignedInteger(maximum, "positive-integer-digit")
+                    UnsignedInteger(maximum, withLargest: true, "positive-integer-digit")
                     + " | "
                     + Terminal("-")
                     + " ( "
-                    + UnsignedInteger(maximum - 1, "negative-integer-digit")
+                    + UnsignedInteger(maximum - 1, withLargest: true, "negative-integer-digit")
                     + " )");
             }
 
@@ -237,7 +239,7 @@ internal static class GrammarBuilder
                         SchemaKind.Boolean => $"{Terminal("true")} | {Terminal("false")}",
                         SchemaKind.Null => Terminal("null"),
                         _ => throw new InvalidOperationException(
-                            $"Compiled schema node {schema.Id} at '{schema.Pointer}' has unsupported "
+                            $"Compiled schema node {schema.Id} has unsupported "
                             + $"kind '{schema.Kind}'. This indicates a package defect because every "
                             + "admitted schema kind must have an explicit grammar rule. Do not start "
                             + "inference; report the schema and plan diagnostics to the package "
@@ -308,7 +310,7 @@ internal static class GrammarBuilder
 
         private string BuildArray(int toolIndex, SchemaNode schema)
         {
-            var itemRule = EnsureSchemaRule(toolIndex, schema.Items!);
+            var itemRule = EnsureSchemaRule(toolIndex, schema.ItemSchema);
             if (schema.MaximumItems == 0)
                 return $"{Terminal("[")} gap {Terminal("]")}";
 
@@ -467,15 +469,53 @@ internal static class GrammarBuilder
             return power;
         }
 
-        private string UnsignedInteger(int maximumCharacters, string rulePrefix) =>
-            maximumCharacters == 1
-                ? "[0-9]"
-                : $"{Terminal("0")} | [1-9] "
-                  + BoundedRepetition(
-                      "[0-9]",
-                      0,
-                      maximumCharacters - 1,
-                      rulePrefix);
+        // The number check holds every value to the decimal range, so a whole part as long as
+        // the largest decimal is written only up to it. A fraction may not follow the largest
+        // itself, so only an integer includes it.
+        private string UnsignedInteger(int maximumCharacters, bool withLargest, string rulePrefix)
+        {
+            if (maximumCharacters == 1)
+                return "[0-9]";
+
+            var largest = decimal.MaxValue.ToString(CultureInfo.InvariantCulture);
+            var reachesLargest = maximumCharacters >= largest.Length;
+            var freeDigits = reachesLargest ? largest.Length - 2 : maximumCharacters - 1;
+            var alternatives = new List<string>
+            {
+                Terminal("0"),
+                "[1-9] " + BoundedRepetition("[0-9]", 0, freeDigits, rulePrefix),
+            };
+            if (reachesLargest)
+            {
+                AddSameLengthBelow(alternatives, largest, rulePrefix);
+                if (withLargest)
+                    alternatives.Add(Terminal(largest));
+            }
+
+            return string.Join(" | ", alternatives);
+        }
+
+        // One alternative for each position at which a number as long as the largest can first
+        // be lower than it.
+        private void AddSameLengthBelow(List<string> alternatives, string largest, string rulePrefix)
+        {
+            for (var position = 0; position < largest.Length; position++)
+            {
+                var lowest = position == 0 ? '1' : '0';
+                var highest = (char)(largest[position] - 1);
+                if (highest < lowest)
+                    continue;
+
+                var parts = new List<string>();
+                if (position > 0)
+                    parts.Add(Terminal(largest[..position]));
+                parts.Add(lowest == highest ? Terminal($"{lowest}") : $"[{lowest}-{highest}]");
+                var rest = ExactCount("[0-9]", largest.Length - 1 - position, rulePrefix);
+                if (rest.Length > 0)
+                    parts.Add(rest);
+                alternatives.Add(string.Join(" ", parts));
+            }
+        }
 
         private string Decimal(bool negative, int maximumCharacters, string rulePrefix)
         {
@@ -483,7 +523,8 @@ internal static class GrammarBuilder
             var wholeDigits = (availableDigits + 1) / 2;
             var fractionDigits = availableDigits - wholeDigits;
             var prefix = negative ? $"{Terminal("-")} " : string.Empty;
-            return $"{prefix}( {UnsignedInteger(wholeDigits, $"{rulePrefix}-whole")} ) "
+            var whole = UnsignedInteger(wholeDigits, withLargest: false, $"{rulePrefix}-whole");
+            return $"{prefix}( {whole} ) "
                    + $"{Terminal(".")} "
                    + BoundedRepetition(
                        "[0-9]",

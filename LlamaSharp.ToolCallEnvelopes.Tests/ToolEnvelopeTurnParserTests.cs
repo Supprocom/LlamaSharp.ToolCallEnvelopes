@@ -42,7 +42,7 @@ public sealed class ToolEnvelopeTurnParserTests
             yield return Invalid("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\"}}]}", ToolEnvelopeErrorCode.SchemaViolation, "missing required argument");
             yield return Invalid("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"kelvin\"}}]}", ToolEnvelopeErrorCode.SchemaViolation, "enum violation");
             yield return Invalid("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"unit\":\"celsius\",\"extra\":true}}]}", ToolEnvelopeErrorCode.SchemaViolation, "unknown argument");
-            yield return Invalid("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"city\":\"Split\",\"unit\":\"celsius\"}}]}", ToolEnvelopeErrorCode.SchemaViolation, "duplicate argument");
+            yield return Invalid("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Zagreb\",\"city\":\"Split\",\"unit\":\"celsius\"}}]}", ToolEnvelopeErrorCode.DuplicateProperty, "duplicate argument");
             yield return Invalid("{\"mode\":\"tool_calls\",\"calls\":[]}", ToolEnvelopeErrorCode.UnknownProperty, "unsupported discriminator");
             yield return Invalid("{\"calls\":[]}", ToolEnvelopeErrorCode.UnknownProperty, "unsupported call array");
             yield return Invalid("{\"content\":\"hello\"}", ToolEnvelopeErrorCode.UnknownProperty, "unsupported content property");

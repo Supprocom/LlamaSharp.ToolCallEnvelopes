@@ -58,19 +58,21 @@ internal sealed class ThrowingAsyncEnumerable : IAsyncEnumerable<string>, IAsync
     private readonly string? _fragment;
     private readonly bool _throwOnGetEnumerator;
     private readonly bool _throwOnMoveNext;
-    private readonly bool _throwOnDispose;
+    private readonly Exception? _disposeFailure;
     private int _state;
 
     internal ThrowingAsyncEnumerable(
         string? fragment = null,
         bool throwOnGetEnumerator = false,
         bool throwOnMoveNext = false,
-        bool throwOnDispose = false)
+        bool throwOnDispose = false,
+        Exception? disposeFailure = null)
     {
         _fragment = fragment;
         _throwOnGetEnumerator = throwOnGetEnumerator;
         _throwOnMoveNext = throwOnMoveNext;
-        _throwOnDispose = throwOnDispose;
+        _disposeFailure = disposeFailure
+                          ?? (throwOnDispose ? new TestAdapterException("dispose") : null);
     }
 
     internal bool WasDisposed { get; private set; }
@@ -101,8 +103,8 @@ internal sealed class ThrowingAsyncEnumerable : IAsyncEnumerable<string>, IAsync
     {
         WasDisposed = true;
         DisposalSawCancellation = EnumerationToken.IsCancellationRequested;
-        if (_throwOnDispose)
-            throw new TestAdapterException("dispose");
+        if (_disposeFailure is not null)
+            throw _disposeFailure;
         return ValueTask.CompletedTask;
     }
 }

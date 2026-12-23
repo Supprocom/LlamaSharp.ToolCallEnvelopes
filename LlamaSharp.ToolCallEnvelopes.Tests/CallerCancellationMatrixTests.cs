@@ -17,7 +17,7 @@ public sealed class CallerCancellationMatrixTests
 
     public static IEnumerable<TestCaseData> EveryObserverBoundary =>
         EventTypes.Select(type =>
-            new TestCaseData(type).SetName($"Caller_cancellation_at_{type.Name}"));
+            new TestCaseData(type).SetArgDisplayNames(type.Name));
 
     public static IEnumerable<TestCaseData> EveryInferenceBoundary
     {
@@ -166,6 +166,126 @@ public sealed class CallerCancellationMatrixTests
 
         await run.Should().ThrowAsync<OperationCanceledException>();
         completedEvents.Should().Be(0);
+    }
+
+    [TestCaseSource(nameof(EveryObserverBoundary))]
+    public async Task AnObserverThatThrowsAsTheCallerCancels_LeavesTheRunCancelled(Type eventType)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var setup = SetupFor(eventType);
+        var observed = new List<ToolRunEvent>();
+        var executor = new QueueExecutor(setup.Output);
+        var thrown = new InvalidOperationException("observer");
+
+        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
+            executor,
+            setup.Plan,
+            "Policy.",
+            [ToolMessage.User("Request.")],
+            (_, _) => ValueTask.FromResult("{}"),
+            new ToolRunOptions
+            {
+                InitialChoice = setup.Choice,
+                MaxAttemptsPerTurn = setup.MaxAttempts,
+                Observer = (update, _) =>
+                {
+                    observed.Add(update);
+                    if (update.GetType() != eventType)
+                        return ValueTask.CompletedTask;
+                    cancellation.Cancel();
+                    throw thrown;
+                },
+            },
+            cancellation.Token);
+
+        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
+        observed[^1].GetType().Should().Be(eventType);
+        executor.CallCount.Should().Be(eventType == typeof(ToolRunEvent.AttemptStarted) ? 0 : 1);
+    }
+
+    [Test]
+    public async Task ADispatcherThatThrowsAsTheCallerCancels_LeavesTheRunCancelled()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var executor = new QueueExecutor(TwoCalls());
+        var thrown = new InvalidOperationException("dispatcher");
+        var dispatchCount = 0;
+
+        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
+            executor,
+            TestCatalog.Plan(maxCalls: 2),
+            "Policy.",
+            [ToolMessage.User("Request.")],
+            (_, _) =>
+            {
+                dispatchCount++;
+                cancellation.Cancel();
+                throw thrown;
+            },
+            new ToolRunOptions { InitialChoice = ToolChoice.Required },
+            cancellation.Token);
+
+        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
+        dispatchCount.Should().Be(1);
+        executor.CallCount.Should().Be(1);
+    }
+
+    [Test]
+    public async Task AnExecutorThatThrowsAsTheCallerCancels_LeavesTheRunCancelled()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var thrown = new InvalidOperationException("executor");
+        var executor = new QueueExecutor((_, _) =>
+        {
+            cancellation.Cancel();
+            throw thrown;
+        });
+
+        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
+            executor,
+            TestCatalog.Plan(),
+            "Policy.",
+            [ToolMessage.User("Request.")],
+            (_, _) => ValueTask.FromResult("{}"),
+            cancellationToken: cancellation.Token);
+
+        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
+        executor.CallCount.Should().Be(1);
+    }
+
+    [Test]
+    public async Task TheSameThrowWithoutACancellation_IsStillAFailure()
+    {
+        var thrown = new InvalidOperationException("dispatcher");
+
+        var result = await ToolEnvelopeRunner.RunAsync(
+            new QueueExecutor(TwoCalls()),
+            TestCatalog.Plan(maxCalls: 2),
+            "Policy.",
+            [ToolMessage.User("Request.")],
+            (_, _) => throw thrown,
+            new ToolRunOptions { InitialChoice = ToolChoice.Required });
+
+        var failure = result.Should().BeOfType<ToolRunResult.Failed>().Which.Failure;
+        failure.Code.Should().Be(ToolRunFailureCode.ToolExecutionFailed);
+        failure.Exception.Should().BeSameAs(thrown);
+    }
+
+    private static string TwoCalls()
+    {
+        const string call =
+            """{"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}""";
+        return $$"""{"tool_calls":[{{call}},{{call}}]}""";
+    }
+
+    private static async Task ShouldBeCancelledWith(
+        Func<Task> run,
+        CancellationToken token,
+        Exception thrown)
+    {
+        var cancelled = (await run.Should().ThrowAsync<OperationCanceledException>()).Which;
+        cancelled.CancellationToken.Should().Be(token);
+        cancelled.InnerException.Should().BeSameAs(thrown);
     }
 
     [Test]

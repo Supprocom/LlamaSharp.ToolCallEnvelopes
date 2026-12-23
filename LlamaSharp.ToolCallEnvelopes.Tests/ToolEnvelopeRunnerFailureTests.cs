@@ -251,6 +251,8 @@ public sealed class ToolEnvelopeRunnerFailureTests
         failed.Failure.Code.Should().Be(ToolRunFailureCode.InferenceFailed);
         failed.Failure.Exception.Should().BeOfType<TestAdapterException>()
             .Which.Message.Should().Be("move-next");
+        failed.Failure.Message.Should().Contain("TestAdapterException: move-next")
+            .And.Contain("TestAdapterException: dispose");
         enumerable.WasDisposed.Should().BeTrue();
     }
 
@@ -275,6 +277,29 @@ public sealed class ToolEnvelopeRunnerFailureTests
         failed.Failure.Code.Should().Be(ToolRunFailureCode.InferenceFailed);
         failed.Failure.Exception.Should().BeOfType<TestAdapterException>()
             .Which.Message.Should().Be("dispose");
+        enumerable.DisposalSawCancellation.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task RunAsync_TakesACancelledClosingAsTheAnswerToItsOwnCancel()
+    {
+        var enumerable = new ThrowingAsyncEnumerable(
+            new string('x', 31),
+            disposeFailure: new OperationCanceledException());
+        var plan = TestCatalog.Plan(
+            limits: ToolEnvelopeLimits.Constrained with { MaxEnvelopeCharacters = 30 });
+
+        var result = await ToolEnvelopeRunner.RunAsync(
+            new QueueExecutor((_, _) => enumerable),
+            plan,
+            "Answer.",
+            [ToolMessage.User("Hello")],
+            (_, _) => ValueTask.FromResult("{}"),
+            new ToolRunOptions { MaxAttemptsPerTurn = 1 });
+
+        var failed = result.Should().BeOfType<ToolRunResult.Failed>().Which;
+        failed.Failure.Code.Should().Be(ToolRunFailureCode.InvalidModelOutput);
+        failed.Failure.EnvelopeError!.Code.Should().Be(ToolEnvelopeErrorCode.OutputTooLarge);
         enumerable.DisposalSawCancellation.Should().BeTrue();
     }
 

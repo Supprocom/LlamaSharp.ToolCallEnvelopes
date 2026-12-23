@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
 
@@ -36,12 +37,13 @@ internal static class SchemaKinds
 internal sealed record SchemaNode
 {
     internal required int Id { get; init; }
-    internal required string Pointer { get; init; }
     internal required SchemaKind Kind { get; init; }
     internal required int InstanceDepth { get; init; }
     internal string? Description { get; init; }
     internal IReadOnlyList<SchemaProperty> Properties { get; init; } = [];
     internal SchemaNode? Items { get; init; }
+    internal SchemaNode ItemSchema =>
+        Items ?? throw new UnreachableException("A compiled array schema has an item schema.");
     internal int MinimumItems { get; init; }
     internal int MaximumItems { get; init; }
     internal int MinimumLength { get; init; }
@@ -57,8 +59,7 @@ internal sealed record SchemaNode
 internal sealed record SchemaProperty(
     string Name,
     SchemaNode Schema,
-    bool IsRequired,
-    string Pointer);
+    bool IsRequired);
 
 internal sealed record CompiledTool(
     ToolDefinition Definition,
@@ -66,7 +67,10 @@ internal sealed record CompiledTool(
     int SchemaRuleCount,
     int MaximumSchemaDepth);
 
-internal sealed record SchemaViolation(string JsonPointer, string Message);
+internal sealed record SchemaViolation(
+    string JsonPointer,
+    string Message,
+    ToolEnvelopeErrorCode Code = ToolEnvelopeErrorCode.SchemaViolation);
 
 internal static class JsonPointers
 {

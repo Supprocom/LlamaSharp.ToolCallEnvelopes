@@ -1,0 +1,2 @@
+# Check out with the line endings in the repository: tests hold multi-line strings and compare them.
+* text=auto eol=lf

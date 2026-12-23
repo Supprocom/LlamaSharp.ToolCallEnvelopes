@@ -86,7 +86,7 @@ public sealed class ObjectSchemaCombinationTests
         var duplicate = BuildDuplicateInstance(requiredMask);
         turn.TryParse(TestCatalog.ToolRequest("object_matrix", duplicate), out _, out var error)
             .Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        error!.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
         error.JsonPointer.Should().Be("/tool_calls/0/arguments/alpha");
     }
 

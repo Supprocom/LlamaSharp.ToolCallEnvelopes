@@ -5,7 +5,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
 internal static class SemanticPromptBuilder
 {
-    internal static string BuildCatalog(IReadOnlyList<CompiledTool> tools)
+    // Null when the text passed the limit before it was complete. Shared definitions multiply,
+    // so a small schema can describe far more text than would fit in memory.
+    internal static string? BuildCatalog(IReadOnlyList<CompiledTool> tools, int limit)
     {
         if (tools.Count == 0)
             return string.Empty;
@@ -17,8 +19,10 @@ internal static class SemanticPromptBuilder
                 .Append(CanonicalJson.SerializeString(tool.Definition.Name))
                 .Append(": ")
                 .Append(CanonicalJson.SerializeString(tool.Definition.Description))
-                .AppendLine();
-            AppendProperties(output, tool.Arguments, path: "$", ancestorsRequired: true);
+                .Append('\n');
+            AppendProperties(output, tool.Arguments, path: "$", ancestorsRequired: true, limit);
+            if (output.Length > limit)
+                return null;
         }
 
         return output.Append("END_TOOLS_DATA").ToString();
@@ -34,31 +38,31 @@ internal static class SemanticPromptBuilder
             (choice.Kind is ToolChoiceKind.Auto or ToolChoiceKind.Required or ToolChoiceKind.Named)
             && tools.Count > 0;
         var output = new StringBuilder()
-            .AppendLine("OUTPUT_CONTRACT")
-            .AppendLine("Return exactly one compact JSON object and no surrounding text.");
+            .Append("OUTPUT_CONTRACT\n")
+            .Append("Return exactly one compact JSON object and no surrounding text.\n");
 
         if (allowsAssistant)
-            output.AppendLine("Final answer: {\"text\":\"...\"}");
+            output.Append("Final answer: {\"text\":\"...\"}\n");
 
         if (allowsTools)
         {
             var name = choice.Kind == ToolChoiceKind.Named
-                ? choice.ToolName!
+                ? choice.RequiredToolName
                 : tools[0].Definition.Name;
             output.Append("Tool request: {\"tool_calls\":[{\"name\":")
                 .Append(CanonicalJson.SerializeString(name))
-                .AppendLine(",\"arguments\":{...}}]}");
-            output.AppendLine("Use one listed tool name and only that tool's listed arguments.");
+                .Append(",\"arguments\":{...}}]}\n");
+            output.Append("Use one listed tool name and only that tool's listed arguments.\n");
             if (options.MaxCallsPerTurn > 1)
             {
                 output.Append("Use between 1 and ")
                     .Append(options.MaxCallsPerTurn)
-                    .AppendLine(" tool calls in one request.");
+                    .Append(" tool calls in one request.\n");
             }
         }
 
         if (allowsAssistant && options.AllowRefusal)
-            output.AppendLine("Refusal: {\"refusal\":\"...\"}");
+            output.Append("Refusal: {\"refusal\":\"...\"}\n");
 
         return output.Append("END_OUTPUT_CONTRACT").ToString();
     }
@@ -70,9 +74,9 @@ internal static class SemanticPromptBuilder
     {
         var output = new StringBuilder(systemPrompt.Trim());
         if (output.Length > 0)
-            output.AppendLine().AppendLine();
+            output.Append("\n\n");
         if (catalog.Length > 0)
-            output.AppendLine(catalog).AppendLine().AppendLine();
+            output.Append(catalog).Append("\n\n\n");
         output.Append(outputContract);
         return output.ToString();
     }
@@ -81,18 +85,21 @@ internal static class SemanticPromptBuilder
         StringBuilder output,
         SchemaNode node,
         string path,
-        bool ancestorsRequired) =>
-        StackGuard.RunOnFreshStack(() => AppendProperties(output, node, path, ancestorsRequired));
+        bool ancestorsRequired,
+        int limit) =>
+        StackGuard.RunOnFreshStack(
+            () => AppendProperties(output, node, path, ancestorsRequired, limit));
 
     private static void AppendProperties(
         StringBuilder output,
         SchemaNode node,
         string path,
-        bool ancestorsRequired)
+        bool ancestorsRequired,
+        int limit)
     {
         if (!StackGuard.HasRoom)
         {
-            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired);
+            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired, limit);
             return;
         }
 
@@ -101,6 +108,9 @@ internal static class SemanticPromptBuilder
 
         foreach (var property in node.Properties)
         {
+            if (output.Length > limit)
+                return;
+
             var propertyPath = $"{path}[{CanonicalJson.SerializeString(property.Name)}]";
             var requirement = property.IsRequired
                 ? ancestorsRequired ? "required" : "required when its parent is present"
@@ -114,7 +124,8 @@ internal static class SemanticPromptBuilder
                     output,
                     property.Schema,
                     $"{propertyPath}[]",
-                    descendantsRequired);
+                    descendantsRequired,
+                    limit);
             }
             else
             {
@@ -122,7 +133,8 @@ internal static class SemanticPromptBuilder
                     output,
                     property.Schema,
                     propertyPath,
-                    descendantsRequired);
+                    descendantsRequired,
+                    limit);
             }
         }
     }
@@ -131,17 +143,21 @@ internal static class SemanticPromptBuilder
         StringBuilder output,
         SchemaNode array,
         string itemPath,
-        bool ancestorsRequired)
+        bool ancestorsRequired,
+        int limit)
     {
-        var item = array.Items!;
+        var item = array.ItemSchema;
         AppendNode(output, "item", itemPath, item, requirement: null);
+        if (output.Length > limit)
+            return;
+
         if (item.Kind == SchemaKind.Array)
         {
-            AppendArrayItems(output, item, $"{itemPath}[]", ancestorsRequired);
+            AppendArrayItems(output, item, $"{itemPath}[]", ancestorsRequired, limit);
         }
         else
         {
-            AppendProperties(output, item, itemPath, ancestorsRequired);
+            AppendProperties(output, item, itemPath, ancestorsRequired, limit);
         }
     }
 
@@ -161,9 +177,13 @@ internal static class SemanticPromptBuilder
             output.Append(", ").Append(requirement);
 
         if (node.Constant is { } constant)
-            output.Append(", exactly ").Append(constant.GetRawText());
+            output.Append(", exactly ").Append(CanonicalJson.EscapeForPrompt(constant.GetRawText()));
         else if (node.EnumValues.Count > 0)
-            output.Append(", one of [").AppendJoin(",", node.EnumValues.Select(value => value.GetRawText())).Append(']');
+        {
+            var values = node.EnumValues.Select(
+                value => CanonicalJson.EscapeForPrompt(value.GetRawText()));
+            output.Append(", one of [").AppendJoin(",", values).Append(']');
+        }
 
         switch (node.Kind)
         {
@@ -190,7 +210,7 @@ internal static class SemanticPromptBuilder
 
         if (!string.IsNullOrWhiteSpace(node.Description))
             output.Append("; ").Append(CanonicalJson.SerializeString(node.Description));
-        output.AppendLine();
+        output.Append('\n');
     }
 
     // A loop, so that describing arrays nested n deep does not copy the inner text n times.
