@@ -513,6 +513,8 @@ internal sealed class ManagedToolRun
         {
             message = exception.Message;
         }
+        // UGG override: UGG3106
+        // Why: the returned text names both exception types, which is all that is known when the message can't be read.
         catch (Exception unreadable)
         {
             message = $"{exception.GetType().Name} has no readable message: "
