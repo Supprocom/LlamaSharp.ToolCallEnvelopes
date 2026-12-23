@@ -17,7 +17,7 @@
 - The model can write property names and fixed values with emoji or other non-English characters as they are. Before, it could often write them only as \u escapes, or only as the schema spelled them.
 - When the observer stops a run and ending the model call then fails too, the message says so.
 - ToolDefinition.Parse no longer refuses a schema for being nested more than 256 levels deep.
-- The grammar of an object whose properties are all optional is much shorter when there are many of them.
+- Compile needs far less memory for an object with many properties that are all optional, and its grammar is much shorter. Before, thousands of them could end in an OutOfMemoryException when you had raised the limits.
 
 This version comes with version 4.0 of the Supprocom Commercial License.
 
