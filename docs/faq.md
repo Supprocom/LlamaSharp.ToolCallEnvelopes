@@ -39,6 +39,9 @@ policy, call count, tool name, duplicate keys, argument object, and compiled
 schema before returning a call. This also protects the dispatcher when an
 adapter omits or misapplies the grammar.
 
+Without the grammar, a whole number can also come as `1E3` or `3.0`. JSON Schema
+allows both, and `GetInt32` throws on them. Read such a number with `GetDecimal`.
+
 ## What should I do when model output is rejected?
 
 `ToolEnvelopeError.Message` names the invalid field or response root, explains

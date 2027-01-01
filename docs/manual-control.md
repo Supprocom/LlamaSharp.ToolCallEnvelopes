@@ -51,6 +51,9 @@ from `ChatSession`, `ChatAsync`, `InferAsync`, another model API, a stored
 response, or a test. It validates only whether the complete response obeys
 this turn's compiled contract.
 
+Without the grammar, a whole number can also come as `1E3` or `3.0`. JSON Schema
+allows both, and `GetInt32` throws on them. Read such a number with `GetDecimal`.
+
 Use `TryParse` when the application already owns retry or backpressure logic.
 
 ```csharp
