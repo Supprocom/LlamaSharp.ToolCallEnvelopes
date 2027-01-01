@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
 [TestFixture]
@@ -119,9 +117,9 @@ public sealed class ToolEnvelopeTurnParserTests
         var nested = new string('[', 20) + "0" + new string(']', 20);
         var output = $"{{\"text\":{nested}}}";
 
-        turn.TryParse(output, out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor(output);
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.MalformedJson);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.MalformedJson);
         error.Message.Should().Contain("maximum configured depth")
             .And.Contain("Recovery:");
     }
@@ -131,9 +129,9 @@ public sealed class ToolEnvelopeTurnParserTests
     {
         var turn = TestCatalog.Turn(ToolChoice.None, allowRefusal: true);
 
-        turn.TryParse("{\"refusal\":42}", out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor("{\"refusal\":42}");
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.InvalidPropertyType);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.InvalidPropertyType);
         error.JsonPointer.Should().Be("/refusal");
     }
 
@@ -146,20 +144,13 @@ public sealed class ToolEnvelopeTurnParserTests
             ToolChoice.Named("search"),
             tools: [TestCatalog.Weather(), TestCatalog.Search()]);
 
-        Reject(required, """{"text":"answer"}""", ToolEnvelopeErrorCode.ToolCallsRequired);
-        Reject(required, """{"refusal":"no"}""", ToolEnvelopeErrorCode.RefusalNotAllowed);
-        Reject(
-            none,
-            TestCatalog.ToolRequest(
-                "get_weather",
-                """{"city":"Zagreb","unit":"celsius"}"""),
-            ToolEnvelopeErrorCode.ToolCallsNotAllowed);
-        Reject(
-            named,
-            TestCatalog.ToolRequest(
-                "get_weather",
-                """{"city":"Zagreb","unit":"celsius"}"""),
-            ToolEnvelopeErrorCode.WrongTool);
+        required.ErrorFor("""{"text":"answer"}""").Code
+            .Should().Be(ToolEnvelopeErrorCode.ToolCallsRequired);
+        required.ErrorFor("""{"refusal":"no"}""").Code
+            .Should().Be(ToolEnvelopeErrorCode.RefusalNotAllowed);
+        none.ErrorFor(TestCatalog.WeatherRequest()).Code
+            .Should().Be(ToolEnvelopeErrorCode.ToolCallsNotAllowed);
+        named.ErrorFor(TestCatalog.WeatherRequest()).Code.Should().Be(ToolEnvelopeErrorCode.WrongTool);
 
         named.Parse(TestCatalog.ToolRequest("search", """{"query":"weather"}"""))
             .Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
@@ -180,9 +171,10 @@ public sealed class ToolEnvelopeTurnParserTests
         };
         var turn = TestCatalog.Turn(allowRefusal: true, limits: limits);
 
-        Reject(turn, """{"text":"12345"}""", ToolEnvelopeErrorCode.TextTooLarge);
-        Reject(turn, """{"refusal":"1234"}""", ToolEnvelopeErrorCode.RefusalTooLarge);
-        Reject(turn, new string('x', 201), ToolEnvelopeErrorCode.OutputTooLarge);
+        turn.ErrorFor("""{"text":"12345"}""").Code.Should().Be(ToolEnvelopeErrorCode.TextTooLarge);
+        turn.ErrorFor("""{"refusal":"1234"}""").Code
+            .Should().Be(ToolEnvelopeErrorCode.RefusalTooLarge);
+        turn.ErrorFor(new string('x', 201)).Code.Should().Be(ToolEnvelopeErrorCode.OutputTooLarge);
     }
 
     [Test]
@@ -208,7 +200,7 @@ public sealed class ToolEnvelopeTurnParserTests
         var request = (ToolEnvelopeOutcome.ToolRequest)turn.Parse(twoCalls);
 
         request.Calls.Select(call => call.Index).Should().Equal(0, 1);
-        Reject(turn, threeCalls, ToolEnvelopeErrorCode.TooManyToolCalls);
+        turn.ErrorFor(threeCalls).Code.Should().Be(ToolEnvelopeErrorCode.TooManyToolCalls);
     }
 
     [TestCaseSource(nameof(InvalidEnvelopeShapes))]
@@ -216,14 +208,7 @@ public sealed class ToolEnvelopeTurnParserTests
         string output,
         ToolEnvelopeErrorCode expectedCode)
     {
-        var turn = TestCatalog.Turn();
-
-        var success = turn.TryParse(output, out var outcome, out var error);
-
-        success.Should().BeFalse();
-        outcome.Should().BeNull();
-        error.Should().NotBeNull();
-        error!.Code.Should().Be(expectedCode);
+        TestCatalog.Turn().ErrorFor(output).Code.Should().Be(expectedCode);
     }
 
     [Test]
@@ -232,11 +217,10 @@ public sealed class ToolEnvelopeTurnParserTests
         var turn = TestCatalog.Turn();
         const string output = """{"tool_calls":[{"name":"missing","arguments":{}}]}""";
 
-        turn.TryParse(output, out var outcome, out var error).Should().BeFalse();
+        var error = turn.ErrorFor(output);
         Action act = () => turn.Parse(output);
         var exception = act.Should().Throw<ToolEnvelopeException>().Which;
 
-        outcome.Should().BeNull();
         exception.Error.Should().Be(error);
         exception.Error.JsonPointer.Should().Be("/tool_calls/0/name");
     }
@@ -247,9 +231,9 @@ public sealed class ToolEnvelopeTurnParserTests
         var turn = TestCatalog.Turn(ToolChoice.Required);
         const string output = """{"tool_calls":[{"name":"missing","arguments":null}]}""";
 
-        turn.TryParse(output, out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor(output);
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.UnknownTool);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.UnknownTool);
         error.JsonPointer.Should().Be("/tool_calls/0/name");
     }
 
@@ -272,20 +256,10 @@ public sealed class ToolEnvelopeTurnParserTests
         };
         var turn = TestCatalog.Turn(limits: limits);
 
-        turn.TryParse("{\n\t\"bad\":123456789}", out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor("{\n\t\"bad\":123456789}");
 
-        error!.PayloadPreview.Length.Should().BeLessThanOrEqualTo(12);
+        error.PayloadPreview.Length.Should().BeLessThanOrEqualTo(12);
         error.PayloadPreview.Should().NotContain("\n").And.NotContain("\t");
-    }
-
-    private static void Reject(
-        ToolEnvelopeTurn turn,
-        string output,
-        ToolEnvelopeErrorCode expectedCode)
-    {
-        turn.TryParse(output, out var outcome, out var error).Should().BeFalse();
-        outcome.Should().BeNull();
-        error!.Code.Should().Be(expectedCode);
     }
 
     private static TestCaseData Invalid(

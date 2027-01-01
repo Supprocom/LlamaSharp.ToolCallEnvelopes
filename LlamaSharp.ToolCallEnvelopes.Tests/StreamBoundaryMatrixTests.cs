@@ -91,26 +91,18 @@ public sealed class StreamBoundaryMatrixTests
         });
     }
 
-    public static IEnumerable<TestCaseData> ValidNonCanonicalCalls
-    {
-        get
-        {
-            yield return NonCanonical(
-                "arguments before name",
-                """{"tool_calls":[{"arguments":{"city":"Zagreb","unit":"celsius"},"name":"get_weather"}]}""");
-            yield return NonCanonical(
-                "escaped name property",
-                """{"tool_calls":[{"\u006eame":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]}""");
-            yield return NonCanonical(
-                "escaped arguments property",
-                """{"tool_calls":[{"name":"get_weather","arg\u0075ments":{"city":"Zagreb","unit":"celsius"}}]}""");
-            yield return NonCanonical(
-                "escaped tool name",
-                """{"tool_calls":[{"name":"get_\u0077eather","arguments":{"city":"Zagreb","unit":"celsius"}}]}""");
-        }
-    }
-
-    [TestCaseSource(nameof(ValidNonCanonicalCalls))]
+    [TestCase(
+        """{"tool_calls":[{"arguments":{"city":"Zagreb","unit":"celsius"},"name":"get_weather"}]}""",
+        TestName = "Noncanonical_arguments_before_name")]
+    [TestCase(
+        """{"tool_calls":[{"\u006eame":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}}]}""",
+        TestName = "Noncanonical_escaped_name_property")]
+    [TestCase(
+        """{"tool_calls":[{"name":"get_weather","arg\u0075ments":{"city":"Zagreb","unit":"celsius"}}]}""",
+        TestName = "Noncanonical_escaped_arguments_property")]
+    [TestCase(
+        """{"tool_calls":[{"name":"get_\u0077eather","arguments":{"city":"Zagreb","unit":"celsius"}}]}""",
+        TestName = "Noncanonical_escaped_tool_name")]
     public void ValidNonCanonicalCall_EmitsNoMisleadingProjectionButStillCompletes(string raw)
     {
         var reader = TestCatalog.Turn(ToolChoice.Required).CreateStreamReader();
@@ -164,7 +156,4 @@ public sealed class StreamBoundaryMatrixTests
             }
         }
     }
-
-    private static TestCaseData NonCanonical(string name, string raw) =>
-        new TestCaseData(raw).SetName($"Noncanonical_{name.Replace(' ', '_')}");
 }
