@@ -598,30 +598,26 @@ internal sealed class SchemaCompiler
             literalPointer);
     }
 
-    // Every digit is kept: a number decimal holds exactly is written as decimal writes it,
-    // unless the schema author's own spelling is shorter.
-    private static JsonElement NormalizeNumber(JsonElement value)
+    // A whole number in plain digits if they fit the limit, because GetInt32 refuses 1E3.
+    // Otherwise the shortest exact text, which can be the schema author's own.
+    private JsonElement NormalizeNumber(JsonElement value)
     {
         var raw = value.GetRawText();
-        var exact = ExactNumber.Parse(raw);
-        var number = decimal.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
-        var shortest = ExactNumber.Parse(number.ToString(CultureInfo.InvariantCulture)) == exact
-            ? ShortestText(number)
-            : exact.ToJsonText();
-        if (raw.Length < shortest.Length)
-            return value.Clone();
+        var number = ExactNumber.Parse(raw);
+        if (number.IsInteger && number.WholeText() is var digits
+            && digits.Length <= Limits.MaxGeneratedNumberCharacters)
+        {
+            return ParseNumber(digits);
+        }
 
-        using var document = JsonDocument.Parse(shortest);
-        return document.RootElement.Clone();
+        var shortest = number.ToJsonText();
+        return raw.Length < shortest.Length ? value.Clone() : ParseNumber(shortest);
     }
 
-    private static string ShortestText(decimal number)
+    private static JsonElement ParseNumber(string json)
     {
-        var fixedOrGeneral = number.ToString("G29", CultureInfo.InvariantCulture);
-        var scientific = number
-            .ToString("0.############################E+0", CultureInfo.InvariantCulture)
-            .Replace("E+", "E", StringComparison.Ordinal);
-        return scientific.Length < fixedOrGeneral.Length ? scientific : fixedOrGeneral;
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
     }
 
     // A reference is a URI fragment, so it is percent-decoded as a whole before it is split
