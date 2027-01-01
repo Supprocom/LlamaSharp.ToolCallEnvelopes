@@ -17,7 +17,7 @@ internal static class SemanticPromptBuilder
         foreach (var tool in tools)
         {
             output.Write($"tool {tool.Definition.Name}: {tool.Definition.Description}\n");
-            AppendProperties(output, tool.Arguments, path, ancestorsRequired: true, limit);
+            AppendChildren(output, tool.Arguments, path, ancestorsRequired: true, limit);
             if (output.Length > limit)
                 return null;
         }
@@ -79,16 +79,17 @@ internal static class SemanticPromptBuilder
         return output.Finish();
     }
 
-    private static void AppendPropertiesOnFreshStack(
+    private static void AppendChildrenOnFreshStack(
         PromptText.Writer output,
         SchemaNode node,
         SchemaPath path,
         bool ancestorsRequired,
         int limit) =>
         StackGuard.RunOnFreshStack(
-            () => AppendProperties(output, node, path, ancestorsRequired, limit));
+            () => AppendChildren(output, node, path, ancestorsRequired, limit));
 
-    private static void AppendProperties(
+    // The lines for what a value holds: the items of an array, or else the properties.
+    private static void AppendChildren(
         PromptText.Writer output,
         SchemaNode node,
         SchemaPath path,
@@ -97,7 +98,20 @@ internal static class SemanticPromptBuilder
     {
         if (!StackGuard.HasRoom)
         {
-            AppendPropertiesOnFreshStack(output, node, path, ancestorsRequired, limit);
+            AppendChildrenOnFreshStack(output, node, path, ancestorsRequired, limit);
+            return;
+        }
+
+        if (node.Kind == SchemaKind.Array)
+        {
+            var item = node.ItemSchema;
+            path.Push(null);
+            output.Write($"item {path}: ");
+            AppendKind(output, item);
+            AppendConstraints(output, item);
+            if (output.Length <= limit)
+                AppendChildren(output, item, path, ancestorsRequired && !item.AllowsNull, limit);
+            path.Pop();
             return;
         }
 
@@ -120,35 +134,9 @@ internal static class SemanticPromptBuilder
             // Inside a value that may be null, nothing is required in every reply.
             var descendantsRequired =
                 ancestorsRequired && property.IsRequired && !property.Schema.AllowsNull;
-            if (property.Schema.Kind == SchemaKind.Array)
-                AppendArrayItems(output, property.Schema, path, descendantsRequired, limit);
-            else
-                AppendProperties(output, property.Schema, path, descendantsRequired, limit);
+            AppendChildren(output, property.Schema, path, descendantsRequired, limit);
             path.Pop();
         }
-    }
-
-    private static void AppendArrayItems(
-        PromptText.Writer output,
-        SchemaNode array,
-        SchemaPath path,
-        bool ancestorsRequired,
-        int limit)
-    {
-        var item = array.ItemSchema;
-        path.Push(null);
-        output.Write($"item {path}: ");
-        AppendKind(output, item);
-        AppendConstraints(output, item);
-        if (output.Length <= limit)
-        {
-            if (item.Kind == SchemaKind.Array)
-                AppendArrayItems(output, item, path, ancestorsRequired && !item.AllowsNull, limit);
-            else
-                AppendProperties(output, item, path, ancestorsRequired && !item.AllowsNull, limit);
-        }
-
-        path.Pop();
     }
 
     // A loop, so that describing arrays nested n deep does not copy the inner text n times.

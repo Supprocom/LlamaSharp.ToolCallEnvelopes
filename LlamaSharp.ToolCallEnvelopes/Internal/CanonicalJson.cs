@@ -11,7 +11,8 @@ internal static class CanonicalJson
     // Schema annotations may nest deeper than the writer's default cap of 1000.
     private static readonly JsonWriterOptions WriterOptions = new() { MaxDepth = int.MaxValue };
 
-    internal static string SerializeValue(JsonElement value) => Write(value.WriteTo);
+    internal static string SerializeValue(JsonElement value) =>
+        Encoding.UTF8.GetString(Write(value.WriteTo));
 
     // The encoder alone needs no reflection, so this also works in trimmed and native apps.
     internal static string SerializeString(string value) =>
@@ -37,13 +38,16 @@ internal static class CanonicalJson
         IReadOnlyList<ToolDefinition> tools,
         ToolEnvelopePlanOptions options)
     {
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
+        var written = Write(writer =>
         {
             writer.WriteStartObject();
             writer.WriteBoolean("allow_refusal", options.AllowRefusal);
             writer.WriteNumber("max_calls_per_turn", options.MaxCallsPerTurn);
-            WriteLimits(writer, options.Limits);
+            writer.WriteStartObject("limits");
+            foreach (var (name, value) in options.Limits.NamedValues())
+                writer.WriteNumber(name, value);
+            writer.WriteEndObject();
+
             // Written only when given, since only then can the prompt differ.
             if (options.SpecialTokens.Count > 0)
             {
@@ -66,27 +70,23 @@ internal static class CanonicalJson
 
             writer.WriteEndArray();
             writer.WriteEndObject();
-        }
-
-        return Convert.ToHexString(SHA256.HashData(buffer.WrittenSpan));
+        });
+        return Convert.ToHexString(SHA256.HashData(written));
     }
 
     // An explicit stack, because recursion over deeply nested annotations would overflow.
-    internal static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
     {
         var pending = new Stack<CanonicalStep>();
         pending.Push(new CanonicalStep(value, Name: null, Closes: JsonValueKind.Undefined));
         while (pending.TryPop(out var step))
         {
-            if (step.Closes == JsonValueKind.Object)
+            if (step.Closes != JsonValueKind.Undefined)
             {
-                writer.WriteEndObject();
-                continue;
-            }
-
-            if (step.Closes == JsonValueKind.Array)
-            {
-                writer.WriteEndArray();
+                if (step.Closes == JsonValueKind.Object)
+                    writer.WriteEndObject();
+                else
+                    writer.WriteEndArray();
                 continue;
             }
 
@@ -123,21 +123,12 @@ internal static class CanonicalJson
         }
     }
 
-    private static string Write(Action<Utf8JsonWriter> write)
+    private static ReadOnlySpan<byte> Write(Action<Utf8JsonWriter> write)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
             write(writer);
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private static void WriteLimits(Utf8JsonWriter writer, ToolEnvelopeLimits limits)
-    {
-        writer.WriteStartObject("limits");
-        foreach (var (name, value) in limits.NamedValues())
-            writer.WriteNumber(name, value);
-
-        writer.WriteEndObject();
+        return buffer.WrittenSpan;
     }
 
     // Either one value to write, under its name inside an object, or a container to close.
