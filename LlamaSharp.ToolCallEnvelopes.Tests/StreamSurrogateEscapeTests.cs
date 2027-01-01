@@ -3,15 +3,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class StreamSurrogateEscapeTests
 {
-    [TestCase("\\n")]
-    [TestCase("\\t")]
-    [TestCase("\\r")]
-    [TestCase("\\b")]
-    [TestCase("\\f")]
-    [TestCase("\\/")]
-    [TestCase("\\\\")]
-    [TestCase("\\\"")]
-    public void ASimpleEscapeAfterAHighSurrogate_IsRejectedWhereItStands(string escape)
+    [Test]
+    public void ASimpleEscapeAfterAHighSurrogate_IsRejectedWhereItStands(
+        [Values("\\n", "\\t", "\\r", "\\b", "\\f", "\\/", "\\\\", "\\\"")] string escape)
     {
         var raw = "{\"text\":\"\\uD83D" + escape + "\\uDE00\"}";
         var turn = TestCatalog.Turn();
