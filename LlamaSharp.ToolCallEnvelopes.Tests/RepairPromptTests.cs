@@ -11,14 +11,8 @@ public sealed class RepairPromptTests
     {
         var executor = new QueueExecutor(rejected, "{\"text\":\"done\"}");
 
-        var result = await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(),
-            "Answer.",
-            [ToolMessage.User("Hello")],
-            (_, _) => ValueTask.FromResult("{}"));
+        await new ManagedRunProbe(executor).CompleteAsync();
 
-        result.Should().BeOfType<ToolRunResult.Completed>();
         var prompt = executor.Turns[1].Prompt;
         prompt.Should().OnlyContain(message => !message.Content.Contains(Marker));
         prompt.Should().Contain(message => message.Content.Contains("\\u003C|im_end|>"));
