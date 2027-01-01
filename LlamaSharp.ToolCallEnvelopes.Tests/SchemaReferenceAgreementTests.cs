@@ -5,40 +5,31 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class SchemaReferenceAgreementTests
 {
-    public static IEnumerable<TestCaseData> AgreementCorpus
-    {
-        get
-        {
-            var cases = new (string Name, string Arguments)[]
-            {
-                ("minimal valid", """{"city":"Zagreb","unit":"celsius"}"""),
-                ("all valid", """{"city":"Zagreb","unit":"fahrenheit","days":7,"include_alerts":false,"tags":["a","b"],"coordinates":{"latitude":45.8,"longitude":15.9}}"""),
-                ("property order valid", """{"unit":"celsius","city":"Split"}"""),
-                ("missing city", """{"unit":"celsius"}"""),
-                ("missing unit", """{"city":"Zagreb"}"""),
-                ("blank city", """{"city":"","unit":"celsius"}"""),
-                ("long city", $$"""{"city":"{{new string('x', 65)}}","unit":"celsius"}"""),
-                ("bad enum", """{"city":"Zagreb","unit":"kelvin"}"""),
-                ("integer low", """{"city":"Zagreb","unit":"celsius","days":0}"""),
-                ("integer high", """{"city":"Zagreb","unit":"celsius","days":8}"""),
-                ("integer type", """{"city":"Zagreb","unit":"celsius","days":1.5}"""),
-                ("boolean type", """{"city":"Zagreb","unit":"celsius","include_alerts":"yes"}"""),
-                ("array min", """{"city":"Zagreb","unit":"celsius","tags":[]}"""),
-                ("array max", """{"city":"Zagreb","unit":"celsius","tags":["a","b","c"]}"""),
-                ("array too large", """{"city":"Zagreb","unit":"celsius","tags":["a","b","c","d"]}"""),
-                ("array item type", """{"city":"Zagreb","unit":"celsius","tags":[1]}"""),
-                ("nested valid", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":15.9}}"""),
-                ("nested missing", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8}}"""),
-                ("nested low", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":-91,"longitude":15.9}}"""),
-                ("nested high", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":181}}"""),
-                ("nested extra", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":15.9,"altitude":120}}"""),
-                ("root extra", """{"city":"Zagreb","unit":"celsius","unknown":true}"""),
-            };
-
-            foreach (var (name, arguments) in cases)
-                yield return new TestCaseData(arguments).SetName($"Reference_agreement_{name.Replace(' ', '_')}");
-        }
-    }
+    public static IEnumerable<TestCaseData> AgreementCorpus =>
+    [
+        Case("minimal valid", """{"city":"Zagreb","unit":"celsius"}"""),
+        Case("all valid", """{"city":"Zagreb","unit":"fahrenheit","days":7,"include_alerts":false,"tags":["a","b"],"coordinates":{"latitude":45.8,"longitude":15.9}}"""),
+        Case("property order valid", """{"unit":"celsius","city":"Split"}"""),
+        Case("missing city", """{"unit":"celsius"}"""),
+        Case("missing unit", """{"city":"Zagreb"}"""),
+        Case("blank city", """{"city":"","unit":"celsius"}"""),
+        Case("long city", $$"""{"city":"{{new string('x', 65)}}","unit":"celsius"}"""),
+        Case("bad enum", """{"city":"Zagreb","unit":"kelvin"}"""),
+        Case("integer low", """{"city":"Zagreb","unit":"celsius","days":0}"""),
+        Case("integer high", """{"city":"Zagreb","unit":"celsius","days":8}"""),
+        Case("integer type", """{"city":"Zagreb","unit":"celsius","days":1.5}"""),
+        Case("boolean type", """{"city":"Zagreb","unit":"celsius","include_alerts":"yes"}"""),
+        Case("array min", """{"city":"Zagreb","unit":"celsius","tags":[]}"""),
+        Case("array max", """{"city":"Zagreb","unit":"celsius","tags":["a","b","c"]}"""),
+        Case("array too large", """{"city":"Zagreb","unit":"celsius","tags":["a","b","c","d"]}"""),
+        Case("array item type", """{"city":"Zagreb","unit":"celsius","tags":[1]}"""),
+        Case("nested valid", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":15.9}}"""),
+        Case("nested missing", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8}}"""),
+        Case("nested low", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":-91,"longitude":15.9}}"""),
+        Case("nested high", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":181}}"""),
+        Case("nested extra", """{"city":"Zagreb","unit":"celsius","coordinates":{"latitude":45.8,"longitude":15.9,"altitude":120}}"""),
+        Case("root extra", """{"city":"Zagreb","unit":"celsius","unknown":true}"""),
+    ];
 
     [TestCaseSource(nameof(AgreementCorpus))]
     public void PostValidator_AgreesWithJsonSchemaNetForTheAdmittedProfile(string arguments)
@@ -81,11 +72,10 @@ public sealed class SchemaReferenceAgreementTests
             """{"item":{"code":"HR","enabled":false,"nothing":"null"}}""",
         };
         var reference = JsonSchema.FromText(schema);
-        var tool = ToolDefinition.Parse("submit", "Submits an item.", schema);
-        var turn = TestCatalog.Turn(ToolChoice.Required, tools: [tool]);
+        var turn = TestCatalog.Turn(ToolChoice.Required, tools: [TestCatalog.Tool(schema)]);
 
         foreach (var arguments in cases)
-            SchemaAgreement.AssertValidatesLike(reference, turn, "submit", arguments);
+            SchemaAgreement.AssertValidatesLike(reference, turn, "t", arguments);
     }
 
     [Test]
@@ -96,9 +86,12 @@ public sealed class SchemaReferenceAgreementTests
             "get_weather",
             """{"city":"Zagreb","city":"Split","unit":"celsius"}""");
 
-        turn.TryParse(raw, out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor(raw);
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
         error.JsonPointer.Should().Be("/tool_calls/0/arguments/city");
     }
+
+    private static TestCaseData Case(string name, string arguments) =>
+        new TestCaseData(arguments).SetName($"Reference_agreement_{name.Replace(' ', '_')}");
 }

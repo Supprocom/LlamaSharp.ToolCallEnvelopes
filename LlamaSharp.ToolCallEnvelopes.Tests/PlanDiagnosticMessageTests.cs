@@ -3,13 +3,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class PlanDiagnosticMessageTests
 {
-    public static IEnumerable<TestCaseData> EveryPlanDiagnostic =>
-        Enum.GetValues<ToolEnvelopePlanDiagnosticCode>()
-            .Select(code => new TestCaseData(code).SetName($"Descriptive_plan_{code}"));
-
-    [TestCaseSource(nameof(EveryPlanDiagnostic))]
+    [Test]
     public void EveryPlanDiagnostic_NamesTheProblemLocationAndRecovery(
-        ToolEnvelopePlanDiagnosticCode expectedCode)
+        [Values] ToolEnvelopePlanDiagnosticCode expectedCode)
     {
         var compile = SetupFor(expectedCode);
 
@@ -34,7 +30,7 @@ public sealed class PlanDiagnosticMessageTests
             .Select(index => ToolDefinition.Parse(
                 $"tool_{index}",
                 "Too long for the limit.",
-                Closed(string.Empty)))
+                TestCatalog.Closed(string.Empty)))
             .ToArray();
         Action compile = () => TestCatalog.Plan(
             tools: tools,
@@ -59,7 +55,7 @@ public sealed class PlanDiagnosticMessageTests
             tools: [TestCatalog.Weather()],
             limits: ToolEnvelopeLimits.Constrained with { MaxToolDescriptionCharacters = 4 }),
         ToolEnvelopePlanDiagnosticCode.SchemaTooLarge => () => Compile(
-            Closed("\"value\":{\"type\":\"string\"}"),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\"}"),
             ToolEnvelopeLimits.Constrained with { MaxToolSchemaCharacters = 10 }),
         ToolEnvelopePlanDiagnosticCode.InvalidSchema => () => Compile(
             "{\"properties\":{},\"additionalProperties\":false}"),
@@ -71,37 +67,37 @@ public sealed class PlanDiagnosticMessageTests
         ToolEnvelopePlanDiagnosticCode.OpenObject => () => Compile(
             "{\"type\":\"object\",\"properties\":{}}"),
         ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword => () => Compile(
-            Closed("\"value\":{\"type\":\"string\",\"pattern\":\"x\"}")),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\",\"pattern\":\"x\"}")),
         ToolEnvelopePlanDiagnosticCode.InvalidConstraint => () => Compile(
-            Closed("\"value\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":1}")),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":1}")),
         ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty => () => Compile(
             "{\"type\":\"object\",\"properties\":{},\"required\":[\"missing\"],"
             + "\"additionalProperties\":false}"),
         ToolEnvelopePlanDiagnosticCode.UnknownReference => () => Compile(
-            Closed("\"value\":{\"$ref\":\"#/$defs/missing\"}")),
+            TestCatalog.Closed("\"value\":{\"$ref\":\"#/$defs/missing\"}")),
         ToolEnvelopePlanDiagnosticCode.CircularReference => () => Compile(
             "{\"type\":\"object\",\"$defs\":{\"node\":{\"$ref\":\"#/$defs/node\"}},"
             + "\"properties\":{\"node\":{\"$ref\":\"#/$defs/node\"}},"
             + "\"additionalProperties\":false}"),
         ToolEnvelopePlanDiagnosticCode.SchemaTooDeep => () => Compile(
-            Closed(
+            TestCatalog.Closed(
                 "\"outer\":{\"type\":\"object\",\"properties\":{"
                 + "\"inner\":{\"type\":\"string\"}},\"additionalProperties\":false}"),
             ToolEnvelopeLimits.Constrained with { MaxSchemaDepth = 2 }),
         ToolEnvelopePlanDiagnosticCode.TooManyProperties => () => Compile(
-            Closed("\"first\":{\"type\":\"string\"},\"second\":{\"type\":\"string\"}"),
+            TestCatalog.Closed("\"first\":{\"type\":\"string\"},\"second\":{\"type\":\"string\"}"),
             ToolEnvelopeLimits.Constrained with { MaxPropertiesPerObject = 1 }),
         ToolEnvelopePlanDiagnosticCode.TooManyEnumValues => () => Compile(
-            Closed("\"value\":{\"type\":\"string\",\"enum\":[\"a\",\"b\"]}"),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\",\"enum\":[\"a\",\"b\"]}"),
             ToolEnvelopeLimits.Constrained with { MaxEnumValues = 1 }),
         ToolEnvelopePlanDiagnosticCode.EnumTextTooLong => () => Compile(
-            Closed("\"value\":{\"type\":\"string\",\"enum\":[\"long\"]}"),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\",\"enum\":[\"long\"]}"),
             ToolEnvelopeLimits.Constrained with { MaxEnumTextCharacters = 2 }),
         ToolEnvelopePlanDiagnosticCode.TooManySchemaRules => () => Compile(
-            Closed("\"value\":{\"type\":\"string\"}"),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\"}"),
             ToolEnvelopeLimits.Constrained with { MaxSchemaRules = 1 }),
         ToolEnvelopePlanDiagnosticCode.CatalogPromptTooLarge => () => Compile(
-            Closed("\"value\":{\"type\":\"string\"}"),
+            TestCatalog.Closed("\"value\":{\"type\":\"string\"}"),
             ToolEnvelopeLimits.Constrained with { MaxCatalogPromptCharacters = 10 }),
         _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unmapped plan diagnostic."),
     };
@@ -109,11 +105,5 @@ public sealed class PlanDiagnosticMessageTests
     private static void Compile(
         string schema,
         ToolEnvelopeLimits? limits = null) =>
-        TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("diagnostic", "Exercises one diagnostic.", schema)],
-            limits: limits);
-
-    private static string Closed(string properties) =>
-        "{\"type\":\"object\",\"properties\":{" + properties
-        + "},\"additionalProperties\":false}";
+        TestCatalog.Plan(tools: [TestCatalog.Tool(schema)], limits: limits);
 }
