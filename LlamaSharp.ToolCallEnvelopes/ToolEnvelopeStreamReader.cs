@@ -47,13 +47,17 @@ public sealed class ToolEnvelopeStreamReader
         EnsureOpen();
         if (_raw.Length + fragment.Length > _turn.Plan.Options.Limits.MaxEnvelopeCharacters)
         {
+            // The preview never shows more of the fragment than its own maximum.
+            var shown = Math.Min(
+                fragment.Length,
+                _turn.Plan.Options.Limits.MaxDiagnosticPreviewCharacters);
             throw Reject(_turn.Plan.Error(
                 ToolEnvelopeErrorCode.OutputTooLarge,
                 $"Expected at most {_turn.Plan.Options.Limits.MaxEnvelopeCharacters} accumulated "
                 + $"response characters, but this fragment would raise the total from {_raw.Length} "
                 + $"to {_raw.Length + fragment.Length}.",
                 string.Empty,
-                PreviewRaw(fragment)));
+                _raw.ToString() + fragment[..shown]));
         }
 
         _raw.Append(fragment);
@@ -248,32 +252,7 @@ public sealed class ToolEnvelopeStreamReader
             ToolEnvelopeErrorCode.MalformedJson,
             message,
             _projection == ProjectionKind.Text ? "/text" : "/refusal",
-            PreviewRaw()));
-
-    private string PreviewRaw(string suffix = "")
-    {
-        var maximum = _turn.Plan.Options.Limits.MaxDiagnosticPreviewCharacters;
-        var preview = new StringBuilder(Math.Min(maximum, _raw.Length + suffix.Length));
-        for (var index = 0; index < _raw.Length && preview.Length < maximum; index++)
-            preview.Append(_raw[index]);
-        for (var index = 0; index < suffix.Length && preview.Length < maximum; index++)
-            preview.Append(suffix[index]);
-
-        // Never end on the high half of a surrogate pair whose low half was cut off.
-        var next = preview.Length < _raw.Length + suffix.Length
-            ? preview.Length < _raw.Length
-                ? _raw[preview.Length]
-                : suffix[preview.Length - _raw.Length]
-            : '\0';
-        if (preview.Length > 0
-            && char.IsHighSurrogate(preview[^1])
-            && char.IsLowSurrogate(next))
-        {
-            preview.Length--;
-        }
-
-        return preview.ToString();
-    }
+            _raw.ToString()));
 
     private ToolEnvelopeException Reject(ToolEnvelopeError error)
     {
