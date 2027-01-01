@@ -1,12 +1,14 @@
+using LlamaSharp.ToolCallEnvelopes.Internal;
+
 namespace LlamaSharp.ToolCallEnvelopes;
 
 /// <summary>One ordered, non-terminal managed-run event.</summary>
 public abstract class ToolRunEvent
 {
-    private ToolRunEvent(int turnIndex, int attemptIndex)
+    private ToolRunEvent(RunPosition position)
     {
-        TurnIndex = turnIndex;
-        AttemptIndex = attemptIndex;
+        TurnIndex = position.TurnIndex;
+        AttemptIndex = position.AttemptIndex;
     }
 
     /// <summary>The zero-based accepted-model-turn position.</summary>
@@ -17,8 +19,8 @@ public abstract class ToolRunEvent
     /// <summary>Signals that one model generation attempt is about to start.</summary>
     public sealed class AttemptStarted : ToolRunEvent
     {
-        internal AttemptStarted(int turnIndex, int attemptIndex, ToolChoice choice)
-            : base(turnIndex, attemptIndex) => Choice = choice;
+        internal AttemptStarted(RunPosition position, ToolChoice choice)
+            : base(position) => Choice = choice;
 
         /// <summary>The tool-choice policy compiled into this attempt.</summary>
         public ToolChoice Choice { get; }
@@ -27,8 +29,8 @@ public abstract class ToolRunEvent
     /// <summary>Publishes a provisional decoded assistant-text fragment.</summary>
     public sealed class AssistantTextDelta : ToolRunEvent
     {
-        internal AssistantTextDelta(int turnIndex, int attemptIndex, string text)
-            : base(turnIndex, attemptIndex) => Text = text;
+        internal AssistantTextDelta(RunPosition position, string text)
+            : base(position) => Text = text;
 
         /// <summary>The provisional decoded fragment.</summary>
         public string Text { get; }
@@ -37,8 +39,8 @@ public abstract class ToolRunEvent
     /// <summary>Publishes a provisional decoded refusal fragment.</summary>
     public sealed class RefusalDelta : ToolRunEvent
     {
-        internal RefusalDelta(int turnIndex, int attemptIndex, string text)
-            : base(turnIndex, attemptIndex) => Text = text;
+        internal RefusalDelta(RunPosition position, string text)
+            : base(position) => Text = text;
 
         /// <summary>The provisional decoded fragment.</summary>
         public string Text { get; }
@@ -47,8 +49,8 @@ public abstract class ToolRunEvent
     /// <summary>Publishes provisional raw JSON for one tool arguments object.</summary>
     public sealed class ToolArgumentsDelta : ToolRunEvent
     {
-        internal ToolArgumentsDelta(int turnIndex, int attemptIndex, int callIndex, string json)
-            : base(turnIndex, attemptIndex)
+        internal ToolArgumentsDelta(RunPosition position, int callIndex, string json)
+            : base(position)
         {
             CallIndex = callIndex;
             Json = json;
@@ -63,8 +65,8 @@ public abstract class ToolRunEvent
     /// <summary>Commits one parsed and validated model outcome.</summary>
     public sealed class AttemptAccepted : ToolRunEvent
     {
-        internal AttemptAccepted(int turnIndex, int attemptIndex, ToolEnvelopeOutcome outcome)
-            : base(turnIndex, attemptIndex) => Outcome = outcome;
+        internal AttemptAccepted(RunPosition position, ToolEnvelopeOutcome outcome)
+            : base(position) => Outcome = outcome;
 
         /// <summary>The authoritative outcome accepted for this turn.</summary>
         public ToolEnvelopeOutcome Outcome { get; }
@@ -73,8 +75,8 @@ public abstract class ToolRunEvent
     /// <summary>Reports one rejected model response before a possible repair attempt.</summary>
     public sealed class AttemptRejected : ToolRunEvent
     {
-        internal AttemptRejected(int turnIndex, int attemptIndex, ToolEnvelopeError error)
-            : base(turnIndex, attemptIndex) => Error = error;
+        internal AttemptRejected(RunPosition position, ToolEnvelopeError error)
+            : base(position) => Error = error;
 
         /// <summary>The authoritative validation error for the rejected response.</summary>
         public ToolEnvelopeError Error { get; }
@@ -83,8 +85,8 @@ public abstract class ToolRunEvent
     /// <summary>Signals that sequential dispatch of one validated call is about to start.</summary>
     public sealed class ToolDispatchStarted : ToolRunEvent
     {
-        internal ToolDispatchStarted(int turnIndex, int attemptIndex, ToolCall call)
-            : base(turnIndex, attemptIndex) => Call = call;
+        internal ToolDispatchStarted(RunPosition position, ToolCall call)
+            : base(position) => Call = call;
 
         /// <summary>The validated call about to be dispatched.</summary>
         public ToolCall Call { get; }
@@ -93,8 +95,8 @@ public abstract class ToolRunEvent
     /// <summary>Commits one successful dispatch and its bounded result.</summary>
     public sealed class ToolDispatchCompleted : ToolRunEvent
     {
-        internal ToolDispatchCompleted(int turnIndex, int attemptIndex, ToolExecution execution)
-            : base(turnIndex, attemptIndex) => Execution = execution;
+        internal ToolDispatchCompleted(RunPosition position, ToolExecution execution)
+            : base(position) => Execution = execution;
 
         /// <summary>The committed call execution.</summary>
         public ToolExecution Execution { get; }

@@ -106,8 +106,7 @@ internal sealed class ManagedToolRun
                 case AttemptResult.Rejected rejected:
                     var rejectionObserverFailure = await ObserveAsync(
                         new ToolRunEvent.AttemptRejected(
-                            position.TurnIndex,
-                            position.AttemptIndex,
+                            position,
                             rejected.Error)).ConfigureAwait(false);
                     if (rejectionObserverFailure is not null)
                         return new TurnResult.Failed(rejectionObserverFailure);
@@ -129,8 +128,7 @@ internal sealed class ManagedToolRun
                 case AttemptResult.Accepted accepted:
                     var acceptanceObserverFailure = await ObserveAsync(
                         new ToolRunEvent.AttemptAccepted(
-                            position.TurnIndex,
-                            position.AttemptIndex,
+                            position,
                             accepted.Outcome)).ConfigureAwait(false);
                     return acceptanceObserverFailure is null
                         ? new TurnResult.Accepted(accepted.Outcome, position)
@@ -144,8 +142,7 @@ internal sealed class ManagedToolRun
         RunPosition position)
     {
         var startObserverFailure = await ObserveAsync(new ToolRunEvent.AttemptStarted(
-            position.TurnIndex,
-            position.AttemptIndex,
+            position,
             turn.Choice)).ConfigureAwait(false);
         if (startObserverFailure is not null)
             return new AttemptResult.Failed(startObserverFailure);
@@ -314,8 +311,7 @@ internal sealed class ManagedToolRun
         foreach (var call in request.Calls)
         {
             var startObserverFailure = await ObserveAsync(new ToolRunEvent.ToolDispatchStarted(
-                position.TurnIndex,
-                position.AttemptIndex,
+                position,
                 call)).ConfigureAwait(false);
             if (startObserverFailure is not null)
                 return startObserverFailure;
@@ -371,8 +367,7 @@ internal sealed class ManagedToolRun
 
             var completionObserverFailure = await ObserveAsync(
                 new ToolRunEvent.ToolDispatchCompleted(
-                    position.TurnIndex,
-                    position.AttemptIndex,
+                    position,
                     execution)).ConfigureAwait(false);
             if (completionObserverFailure is not null)
                 return completionObserverFailure;
@@ -466,8 +461,7 @@ internal sealed class ManagedToolRun
         var failure = new ToolRunFailure(
             code,
             message,
-            position.TurnIndex,
-            position.AttemptIndex,
+            position,
             envelopeError,
             exception);
         return new ToolRunResult.Failed(
@@ -483,18 +477,15 @@ internal sealed class ManagedToolRun
         {
             ToolEnvelopeStreamUpdate.AssistantTextDelta text =>
                 new ToolRunEvent.AssistantTextDelta(
-                    position.TurnIndex,
-                    position.AttemptIndex,
+                    position,
                     text.Text),
             ToolEnvelopeStreamUpdate.RefusalDelta refusal =>
                 new ToolRunEvent.RefusalDelta(
-                    position.TurnIndex,
-                    position.AttemptIndex,
+                    position,
                     refusal.Text),
             ToolEnvelopeStreamUpdate.ToolArgumentsDelta arguments =>
                 new ToolRunEvent.ToolArgumentsDelta(
-                    position.TurnIndex,
-                    position.AttemptIndex,
+                    position,
                     arguments.CallIndex,
                     arguments.Json),
             _ => throw new InvalidOperationException(
