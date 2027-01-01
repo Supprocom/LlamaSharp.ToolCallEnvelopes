@@ -566,13 +566,14 @@ internal static class GrammarBuilder
         }
 
         // A const or enum value. A number has the one spelling SchemaCompiler chose. A text is
-        // accepted as the schema spells it, and with escapes or characters outside ASCII in
-        // the other spellings too.
+        // accepted as the schema spells it. One with an escape, a character outside ASCII, or a
+        // "<" or DEL, which the prompt shows as an escape, is accepted in the other spellings too.
         private static string Literal(JsonElement value)
         {
             var written = value.GetRawText();
             if (value.ValueKind != JsonValueKind.String
-                || written.All(character => char.IsAscii(character) && character != '\\'))
+                || written.All(character =>
+                    char.IsAscii(character) && character is not ('\\' or '<' or '\u007F')))
             {
                 return Terminal(written);
             }

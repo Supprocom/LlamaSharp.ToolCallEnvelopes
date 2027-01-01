@@ -22,6 +22,21 @@ public sealed class PromptLiteralTests
     }
 
     [Test]
+    public void TheSpellingInThePrompt_IsOneTheGrammarAllows(
+        [Values("const", "enum")] string keyword,
+        [Values("<", "<=", "a&b<", "a\u007Fb", "<\u00e9")] string value)
+    {
+        var turn = GrammarLineSeparatorTests.Turn(keyword, value);
+
+        foreach (var written in new[] { Literal(turn, keyword), $"\"{value}\"" })
+        {
+            var reply = TestCatalog.ToolRequest("separate", $"{{\"v\":{written}}}");
+            turn.TryParse(reply, out _, out _).Should().BeTrue(written);
+            GrammarMatcher.Matches(turn.Grammar, "root", reply).Should().BeTrue(written);
+        }
+    }
+
+    [Test]
     public void OtherText_StaysAsTheSchemaSpellsIt(
         [Values("const", "enum")] string keyword,
         [Values("celsius", "\u00e4")] string value)
