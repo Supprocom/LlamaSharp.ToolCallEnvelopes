@@ -140,6 +140,37 @@ public sealed class NativeModelInferenceTests(string modelFile)
         SpecialTokensIn(turn.Prompt[^1].Content).Should().BeEmpty();
     }
 
+    // The example in docs/llamasharp-adapter.md, line by line; RepositoryDocumentationTests
+    // compares the two.
+    [Test]
+    public void TheDocumentedExample_ReadsEverySpecialToken()
+    {
+        var weights = _weights;
+        ToolDefinition[] tools = [EchoTool()];
+
+        const LLamaTokenAttr special =
+            LLamaTokenAttr.Control | LLamaTokenAttr.UserDefined | LLamaTokenAttr.Unknown;
+        var vocabulary = weights.Vocab;
+        var tokens = new List<string>();
+        for (var index = 0; index < vocabulary.Count; index++)
+        {
+            LLamaToken token = index;
+            if ((token.GetAttributes(vocabulary) & special) != 0
+                && vocabulary.LLamaTokenToString(token, true) is { } text
+                && !string.IsNullOrWhiteSpace(text))
+            {
+                tokens.Add(text);
+            }
+        }
+
+        var plan = ToolEnvelopePlan.Compile(
+            tools,
+            new ToolEnvelopePlanOptions { SpecialTokens = tokens });
+
+        tokens.Should().NotBeEmpty().And.Equal(_specialTokens);
+        plan.Options.SpecialTokens.Should().Equal(tokens);
+    }
+
     private List<string> ReadSpecialTokens()
     {
         var texts = new List<string>();

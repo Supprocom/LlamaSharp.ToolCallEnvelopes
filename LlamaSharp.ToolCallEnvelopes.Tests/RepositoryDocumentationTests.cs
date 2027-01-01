@@ -34,6 +34,24 @@ public sealed partial class RepositoryDocumentationTests
         }
     }
 
+    // The model tests run the example, so the two have to be the same code.
+    [Test]
+    public void TheSpecialTokenExample_IsTheCodeTheModelTestsRun()
+    {
+        var root = RepositoryRoot();
+        var page = File.ReadAllText(Path.Combine(root, "docs", "llamasharp-adapter.md"));
+        var section = page[page.IndexOf("## Special tokens", StringComparison.Ordinal)..];
+        var example = section.Split("```")[1]["csharp".Length..];
+        var test = File.ReadAllText(Path.Combine(
+            root, "LlamaSharp.ToolCallEnvelopes.Tests", "NativeModelInferenceTests.cs"));
+
+        Code(test).Should().Contain(Code(example));
+
+        static string Code(string text) => string.Join(
+            '\n',
+            text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
+
     [Test]
     public void EveryRelativeDocumentationLink_ResolvesToARealRepositoryFile()
     {
