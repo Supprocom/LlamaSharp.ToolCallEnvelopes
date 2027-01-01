@@ -43,97 +43,79 @@ internal sealed class ManagedToolRun
     {
         _cancellationToken.ThrowIfCancellationRequested();
         _clock.Start();
+        var lastPosition = default(RunPosition);
 
-        for (var turnIndex = 0; turnIndex < _options.MaxModelTurns; turnIndex++)
+        try
         {
-            var turn = turnIndex == 0
-                ? _firstTurn
-                : _plan.CreateTurn(_systemPrompt, _history, _choice);
-            var turnResult = await GenerateValidOutcomeAsync(turnIndex, turn).ConfigureAwait(false);
-
-            if (turnResult is TurnResult.Failed failed)
-                return failed.Result;
-
-            var accepted = (TurnResult.Accepted)turnResult;
-            _lastPosition = accepted.Position;
-
-            if (accepted.Outcome is ToolEnvelopeOutcome.Final final)
+            for (var turnIndex = 0; turnIndex < _options.MaxModelTurns; turnIndex++)
             {
-                AppendFinalMessage(final);
-                return Complete(final);
+                var turn = turnIndex == 0
+                    ? _firstTurn
+                    : _plan.CreateTurn(_systemPrompt, _history, _choice);
+                var accepted = await GenerateValidOutcomeAsync(turnIndex, turn)
+                    .ConfigureAwait(false);
+                lastPosition = accepted.Position;
+
+                if (accepted.Outcome is ToolEnvelopeOutcome.Final final)
+                {
+                    AppendFinalMessage(final);
+                    return Complete(final);
+                }
+
+                var request = (ToolEnvelopeOutcome.ToolRequest)accepted.Outcome;
+                await DispatchAsync(request, accepted.Position).ConfigureAwait(false);
+                _choice = _options.FollowUpChoice;
             }
 
-            var request = (ToolEnvelopeOutcome.ToolRequest)accepted.Outcome;
-            var dispatchFailure = await DispatchAsync(request, accepted.Position).ConfigureAwait(false);
-            if (dispatchFailure is not null)
-                return dispatchFailure;
-
-            _choice = _options.FollowUpChoice;
+            return Fail(
+                ToolRunFailureCode.ModelTurnLimitReached,
+                ToolRunFailureMessages.ModelTurnLimit(_options.MaxModelTurns, lastPosition),
+                lastPosition).Result;
         }
-
-        return Fail(
-            ToolRunFailureCode.ModelTurnLimitReached,
-            ToolRunFailureMessages.ModelTurnLimit(_options.MaxModelTurns, _lastPosition),
-            _lastPosition);
+        catch (RunStopped stopped)
+        {
+            return stopped.Result;
+        }
     }
 
     private async Task<TurnResult> GenerateValidOutcomeAsync(
         int turnIndex,
-        ToolEnvelopeTurn firstAttempt)
+        ToolEnvelopeTurn turn)
     {
-        var turn = firstAttempt;
-        AttemptResult.Rejected? lastRejection = null;
-
         for (var attemptIndex = 0; ; attemptIndex++)
         {
             var position = new RunPosition(turnIndex, attemptIndex);
-            if (lastRejection is not null)
-            {
-                turn = _plan.CreateRepairTurn(
-                    _systemPrompt,
-                    _history,
-                    _choice,
-                    lastRejection.Error,
-                    lastRejection.Output);
-            }
-
             var attempt = await InferAttemptAsync(turn, position).ConfigureAwait(false);
-            switch (attempt)
+            if (attempt is AttemptResult.Accepted accepted)
             {
-                case AttemptResult.Failed failed:
-                    return new TurnResult.Failed(failed.Result);
-
-                case AttemptResult.Rejected rejected:
-                    var rejectionObserverFailure = await ObserveAsync(
-                        new ToolRunEvent.AttemptRejected(
-                            position,
-                            rejected.Error)).ConfigureAwait(false);
-                    if (rejectionObserverFailure is not null)
-                        return new TurnResult.Failed(rejectionObserverFailure);
-                    if (attemptIndex + 1 >= _options.MaxAttemptsPerTurn)
-                    {
-                        return new TurnResult.Failed(Fail(
-                            ToolRunFailureCode.InvalidModelOutput,
-                            ToolRunFailureMessages.InvalidModelOutput(
-                                position,
-                                _options.MaxAttemptsPerTurn,
-                                rejected.Error),
-                            position,
-                            envelopeError: rejected.Error));
-                    }
-
-                    lastRejection = rejected;
-                    break;
-
-                case AttemptResult.Accepted accepted:
-                    var acceptanceObserverFailure = await ObserveAsync(
-                        new ToolRunEvent.AttemptAccepted(
-                            position,
-                            accepted.Outcome)).ConfigureAwait(false);
-                    return acceptanceObserverFailure is null
-                        ? new TurnResult.Accepted(accepted.Outcome, position)
-                        : new TurnResult.Failed(acceptanceObserverFailure);
+                await ObserveAsync(new ToolRunEvent.AttemptAccepted(
+                    position,
+                    accepted.Outcome)).ConfigureAwait(false);
+                return new TurnResult(accepted.Outcome, position);
             }
+
+            var rejected = (AttemptResult.Rejected)attempt;
+            await ObserveAsync(new ToolRunEvent.AttemptRejected(
+                position,
+                rejected.Error)).ConfigureAwait(false);
+            if (attemptIndex + 1 >= _options.MaxAttemptsPerTurn)
+            {
+                throw Fail(
+                    ToolRunFailureCode.InvalidModelOutput,
+                    ToolRunFailureMessages.InvalidModelOutput(
+                        position,
+                        _options.MaxAttemptsPerTurn,
+                        rejected.Error),
+                    position,
+                    envelopeError: rejected.Error);
+            }
+
+            turn = _plan.CreateRepairTurn(
+                _systemPrompt,
+                _history,
+                _choice,
+                rejected.Error,
+                rejected.Output);
         }
     }
 
@@ -141,11 +123,8 @@ internal sealed class ManagedToolRun
         ToolEnvelopeTurn turn,
         RunPosition position)
     {
-        var startObserverFailure = await ObserveAsync(new ToolRunEvent.AttemptStarted(
-            position,
-            turn.Choice)).ConfigureAwait(false);
-        if (startObserverFailure is not null)
-            return new AttemptResult.Failed(startObserverFailure);
+        await ObserveAsync(new ToolRunEvent.AttemptStarted(position, turn.Choice))
+            .ConfigureAwait(false);
 
         var reader = turn.CreateStreamReader();
         using var inferenceCancellation = CancellationTokenSource.CreateLinkedTokenSource(
@@ -153,7 +132,7 @@ internal sealed class ManagedToolRun
         IAsyncEnumerator<string>? enumerator = null;
         Exception? readingException = null;
         Exception? closingException = null;
-        ToolRunResult.Failed? observerFailure = null;
+        RunStopped? stopped = null;
         ToolEnvelopeError? earlyError = null;
 
         try
@@ -179,31 +158,25 @@ internal sealed class ManagedToolRun
                         + "newly generated text fragments; use an empty fragment only when necessary.");
                 }
 
-                IReadOnlyList<ToolEnvelopeStreamUpdate> updates;
                 try
                 {
-                    updates = reader.Feed(enumerator.Current);
+                    foreach (var update in reader.Feed(enumerator.Current))
+                        await ObserveAsync(MapUpdate(update, position)).ConfigureAwait(false);
                 }
                 catch (ToolEnvelopeException exception)
                 {
                     earlyError = exception.Error;
+                }
+                catch (RunStopped stop)
+                {
+                    stopped = stop;
+                }
+
+                if (earlyError is not null || stopped is not null)
+                {
                     await inferenceCancellation.CancelAsync().ConfigureAwait(false);
                     break;
                 }
-
-                foreach (var update in updates)
-                {
-                    observerFailure = await ObserveAsync(MapUpdate(update, position))
-                        .ConfigureAwait(false);
-                    if (observerFailure is not null)
-                    {
-                        await inferenceCancellation.CancelAsync().ConfigureAwait(false);
-                        break;
-                    }
-                }
-
-                if (observerFailure is not null)
-                    break;
             }
         }
         catch (Exception exception)
@@ -232,15 +205,12 @@ internal sealed class ManagedToolRun
 
         // An early error or a failed observer means we cancelled the inference ourselves, so a
         // stream that ends its closing with a cancellation is only answering that.
-        var weCancelled = earlyError is not null || observerFailure is not null;
+        var weCancelled = earlyError is not null || stopped is not null;
         if (weCancelled && closingException is OperationCanceledException)
             closingException = null;
 
-        if (observerFailure is not null)
-        {
-            return new AttemptResult.Failed(
-                AddStopFailures(observerFailure, position, readingException, closingException));
-        }
+        if (stopped is not null)
+            throw AddStopFailures(stopped, position, readingException, closingException);
 
         var inferenceException = readingException ?? closingException;
         if (inferenceException is not null)
@@ -256,11 +226,11 @@ internal sealed class ManagedToolRun
                     ExceptionDetail(closingException));
             }
 
-            return new AttemptResult.Failed(Fail(
+            throw Fail(
                 ToolRunFailureCode.InferenceFailed,
                 message,
                 position,
-                exception: inferenceException));
+                exception: inferenceException);
         }
         if (earlyError is not null)
             return new AttemptResult.Rejected(earlyError, reader.RawOutput);
@@ -271,16 +241,17 @@ internal sealed class ManagedToolRun
     }
 
     // After a failed observer, what is thrown while reading comes from cancelling the inference.
-    private ToolRunResult.Failed AddStopFailures(
-        ToolRunResult.Failed observerFailure,
+    private RunStopped AddStopFailures(
+        RunStopped stopped,
         RunPosition position,
         Exception? cancellingException,
         Exception? closingException)
     {
         if (cancellingException is null && closingException is null)
-            return observerFailure;
+            return stopped;
 
-        var message = observerFailure.Failure.Message;
+        var failure = stopped.Result.Failure;
+        var message = failure.Message;
         if (cancellingException is not null)
         {
             message += ToolRunFailureMessages.CancellingAlsoFailed(
@@ -299,10 +270,10 @@ internal sealed class ManagedToolRun
             ToolRunFailureCode.ObserverFailed,
             message,
             position,
-            exception: observerFailure.Failure.Exception);
+            exception: failure.Exception);
     }
 
-    private async Task<ToolRunResult.Failed?> DispatchAsync(
+    private async Task DispatchAsync(
         ToolEnvelopeOutcome.ToolRequest request,
         RunPosition position)
     {
@@ -310,11 +281,8 @@ internal sealed class ManagedToolRun
 
         foreach (var call in request.Calls)
         {
-            var startObserverFailure = await ObserveAsync(new ToolRunEvent.ToolDispatchStarted(
-                position,
-                call)).ConfigureAwait(false);
-            if (startObserverFailure is not null)
-                return startObserverFailure;
+            await ObserveAsync(new ToolRunEvent.ToolDispatchStarted(position, call))
+                .ConfigureAwait(false);
 
             string? result;
             try
@@ -329,7 +297,7 @@ internal sealed class ManagedToolRun
             catch (Exception exception)
             {
                 ThrowIfCancelled(exception);
-                return Fail(
+                throw Fail(
                     ToolRunFailureCode.ToolExecutionFailed,
                     ToolRunFailureMessages.ToolExecution(
                         position,
@@ -342,7 +310,7 @@ internal sealed class ManagedToolRun
 
             if (result is null)
             {
-                return Fail(
+                throw Fail(
                     ToolRunFailureCode.ToolResultWasNull,
                     ToolRunFailureMessages.NullToolResult(position, call),
                     position);
@@ -351,7 +319,7 @@ internal sealed class ManagedToolRun
             var resultLimit = _plan.Options.Limits.MaxToolResultCharacters;
             if (result.Length > resultLimit)
             {
-                return Fail(
+                throw Fail(
                     ToolRunFailureCode.ToolResultTooLarge,
                     ToolRunFailureMessages.ToolResultTooLarge(
                         position,
@@ -365,28 +333,22 @@ internal sealed class ManagedToolRun
             _executions.Add(execution);
             _history.Add(ToolMessage.ToolResult(call, result));
 
-            var completionObserverFailure = await ObserveAsync(
-                new ToolRunEvent.ToolDispatchCompleted(
-                    position,
-                    execution)).ConfigureAwait(false);
-            if (completionObserverFailure is not null)
-                return completionObserverFailure;
+            await ObserveAsync(new ToolRunEvent.ToolDispatchCompleted(
+                position,
+                execution)).ConfigureAwait(false);
         }
-
-        return null;
     }
 
-    private async ValueTask<ToolRunResult.Failed?> ObserveAsync(ToolRunEvent update)
+    private async ValueTask ObserveAsync(ToolRunEvent update)
     {
         _cancellationToken.ThrowIfCancellationRequested();
         if (_options.Observer is null)
-            return null;
+            return;
 
         try
         {
             await _options.Observer(update, _cancellationToken).ConfigureAwait(false);
             _cancellationToken.ThrowIfCancellationRequested();
-            return null;
         }
         catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
         {
@@ -396,7 +358,7 @@ internal sealed class ManagedToolRun
         {
             ThrowIfCancelled(exception);
             var position = new RunPosition(update.TurnIndex, update.AttemptIndex);
-            return Fail(
+            throw Fail(
                 ToolRunFailureCode.ObserverFailed,
                 ToolRunFailureMessages.Observer(
                     position,
@@ -450,7 +412,8 @@ internal sealed class ManagedToolRun
         }
     }
 
-    private ToolRunResult.Failed Fail(
+    // Builds the failed result; whoever stops the run throws it.
+    private RunStopped Fail(
         ToolRunFailureCode code,
         string message,
         RunPosition position,
@@ -464,11 +427,11 @@ internal sealed class ManagedToolRun
             position,
             envelopeError,
             exception);
-        return new ToolRunResult.Failed(
+        return new RunStopped(new ToolRunResult.Failed(
             failure,
             Snapshot(_executions),
             Snapshot(_history),
-            _clock.Elapsed);
+            _clock.Elapsed));
     }
 
     private static ToolRunEvent MapUpdate(
@@ -516,6 +479,12 @@ internal sealed class ManagedToolRun
             string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
     }
 
+    // Carries a failed result out of whichever step failed; RunAsync returns it.
+    private sealed class RunStopped(ToolRunResult.Failed result) : Exception
+    {
+        internal ToolRunResult.Failed Result { get; } = result;
+    }
+
     private abstract record AttemptResult
     {
         private AttemptResult()
@@ -524,20 +493,7 @@ internal sealed class ManagedToolRun
 
         internal sealed record Accepted(ToolEnvelopeOutcome Outcome) : AttemptResult;
         internal sealed record Rejected(ToolEnvelopeError Error, string Output) : AttemptResult;
-        internal sealed record Failed(ToolRunResult.Failed Result) : AttemptResult;
     }
 
-    private abstract record TurnResult
-    {
-        private TurnResult()
-        {
-        }
-
-        internal sealed record Accepted(
-            ToolEnvelopeOutcome Outcome,
-            RunPosition Position) : TurnResult;
-
-        internal sealed record Failed(ToolRunResult.Failed Result) : TurnResult;
-    }
-
+    private sealed record TurnResult(ToolEnvelopeOutcome Outcome, RunPosition Position);
 }
