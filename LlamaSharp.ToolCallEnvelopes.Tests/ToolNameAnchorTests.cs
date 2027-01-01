@@ -5,27 +5,17 @@ public sealed class ToolNameAnchorTests
 {
     private const string Schema = """{"type":"object","additionalProperties":false}""";
 
-    [Test]
-    public void Parse_RejectsATrailingNewline()
-    {
-        Action parse = () => ToolDefinition.Parse("abc\n", "Test.", Schema);
+    private static readonly TestCaseData[] Refusals =
+    [
+        Refusal("Parse", () => ToolDefinition.Parse("abc\n", "Test.", Schema), "name"),
+        Refusal("Create", () => ToolDefinition.Create("abc\n", "Test.", TestCatalog.Json(Schema)), "name"),
+        Refusal("Named", () => ToolChoice.Named("abc\n"), "toolName"),
+    ];
 
-        parse.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("name");
-    }
+    [TestCaseSource(nameof(Refusals))]
+    public void ATrailingNewline_IsRejected(Action refused, string parameter) =>
+        refused.Should().Throw<ArgumentException>().Which.ParamName.Should().Be(parameter);
 
-    [Test]
-    public void Create_RejectsATrailingNewline()
-    {
-        Action create = () => ToolDefinition.Create("abc\n", "Test.", TestCatalog.Json(Schema));
-
-        create.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("name");
-    }
-
-    [Test]
-    public void Named_RejectsATrailingNewline()
-    {
-        Action named = () => ToolChoice.Named("abc\n");
-
-        named.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("toolName");
-    }
+    private static TestCaseData Refusal(string factory, Action refused, string parameter) =>
+        new TestCaseData(refused, parameter).SetName($"{factory}_RejectsATrailingNewline");
 }
