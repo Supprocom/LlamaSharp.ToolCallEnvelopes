@@ -41,7 +41,8 @@ public sealed partial class RepositoryDocumentationTests
         var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "README.md"));
 
         MarkdownLink().Matches(text).Select(match => match.Groups["target"].Value)
-            .Should().NotBeEmpty().And.OnlyContain(target => target.StartsWith("https://"));
+            .Should().NotBeEmpty().And.OnlyContain(
+                target => target.StartsWith("https://", StringComparison.Ordinal));
     }
 
     [Test]
