@@ -6,12 +6,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ToolEnvelopePlanTests
 {
-    public static IEnumerable<TestCaseData> EveryNonPositiveLimit =>
+    public static IEnumerable<PropertyInfo> IntegerLimits =>
         typeof(ToolEnvelopeLimits).GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(property => property.PropertyType == typeof(int))
-            .SelectMany(property => new[] { 0, -1 }.Select(value =>
-                new TestCaseData(property, value)
-                    .SetName($"Compile_rejects_{property.Name}_{value}")));
+            .Where(property => property.PropertyType == typeof(int));
 
     [Test]
     public void Compile_ProducesStableMetricsAndIndependentCatalogOwnership()
@@ -65,8 +62,10 @@ public sealed class ToolEnvelopePlanTests
         ]);
     }
 
-    [TestCaseSource(nameof(EveryNonPositiveLimit))]
-    public void Compile_RejectsEveryNonPositiveLimit(PropertyInfo property, int value)
+    [Test]
+    public void Compile_RejectsEveryNonPositiveLimit(
+        [ValueSource(nameof(IntegerLimits))] PropertyInfo property,
+        [Values(0, -1)] int value)
     {
         var limits = new ToolEnvelopeLimits();
         property.SetValue(limits, value);
@@ -80,21 +79,7 @@ public sealed class ToolEnvelopePlanTests
     }
 
     [Test]
-    public void NonPositiveLimitMatrix_CoversEveryIntegerLimitAndBothInvalidSigns()
-    {
-        var integerLimits = typeof(ToolEnvelopeLimits)
-            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Count(property => property.PropertyType == typeof(int));
-        var cases = EveryNonPositiveLimit.ToArray();
-
-        cases.Should().HaveCount(integerLimits * 2);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-    }
-
-    [TestCase(0)]
-    [TestCase(-1)]
-    [TestCase(33)]
-    public void Compile_RejectsInvalidCallLimits(int maxCalls)
+    public void Compile_RejectsInvalidCallLimits([Values(0, -1, 33)] int maxCalls)
     {
         var act = () => TestCatalog.Plan(maxCalls: maxCalls);
 
@@ -103,9 +88,9 @@ public sealed class ToolEnvelopePlanTests
                 diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidLimit);
     }
 
-    [TestCase(1)]
-    [TestCase(3)]
-    public void Compile_RejectsNumberCharacterBudgetsThatCannotRepresentSignedDecimals(int maximum)
+    [Test]
+    public void Compile_RejectsNumberCharacterBudgetsThatCannotRepresentSignedDecimals(
+        [Values(1, 3)] int maximum)
     {
         var act = () => TestCatalog.Plan(
             limits: ToolEnvelopeLimits.Constrained with
