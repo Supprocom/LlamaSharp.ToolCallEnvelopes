@@ -3,40 +3,18 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ManagedPartialBatchFailureTests
 {
-    public static IEnumerable<TestCaseData> EveryFailureAtEveryCall
-    {
-        get
-        {
-            foreach (var failure in Enum.GetValues<DispatchFailure>())
-            {
-                for (var callIndex = 0; callIndex < 3; callIndex++)
-                {
-                    yield return new TestCaseData(failure, callIndex)
-                        .SetName($"{failure}_at_call_{callIndex}");
-                }
-            }
-        }
-    }
-
-    [TestCaseSource(nameof(EveryFailureAtEveryCall))]
+    [Test]
     public async Task FailureAtEveryBatchPosition_PreservesOnlyCommittedResults(
-        DispatchFailure failure,
-        int failingIndex)
+        [Values] DispatchFailure failure,
+        [Values(0, 1, 2)] int failingIndex)
     {
-        var plan = TestCatalog.Plan(
-            maxCalls: 3,
-            limits: ToolEnvelopeLimits.Constrained with { MaxToolResultCharacters = 8 });
-        var request = ThreeCallRequest();
-        var attempted = new List<int>();
-
-        var result = await ToolEnvelopeRunner.RunAsync(
-            new QueueExecutor(request),
-            plan,
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (call, _) =>
+        var probe = new ManagedRunProbe(new QueueExecutor(ThreeCallRequest()))
+        {
+            Plan = TestCatalog.Plan(
+                maxCalls: 3,
+                limits: ToolEnvelopeLimits.Constrained with { MaxToolResultCharacters = 8 }),
+            Dispatch = (call, _) =>
             {
-                attempted.Add(call.Index);
                 if (call.Index != failingIndex)
                     return ValueTask.FromResult($"ok-{call.Index}");
 
@@ -48,21 +26,19 @@ public sealed class ManagedPartialBatchFailureTests
                     _ => throw new ArgumentOutOfRangeException(nameof(failure)),
                 };
             },
-            new ToolRunOptions
-            {
-                InitialChoice = ToolChoice.Required,
-                MaxModelTurns = 1,
-            });
+            Options = new() { InitialChoice = ToolChoice.Required, MaxModelTurns = 1 },
+        };
 
-        var failed = result.Should().BeOfType<ToolRunResult.Failed>().Which;
-        failed.Failure.Code.Should().Be(failure switch
+        var failed = await probe.FailAsync(failure switch
         {
             DispatchFailure.Throws => ToolRunFailureCode.ToolExecutionFailed,
             DispatchFailure.Null => ToolRunFailureCode.ToolResultWasNull,
             DispatchFailure.TooLarge => ToolRunFailureCode.ToolResultTooLarge,
             _ => throw new ArgumentOutOfRangeException(nameof(failure)),
         });
-        attempted.Should().Equal(Enumerable.Range(0, failingIndex + 1));
+
+        probe.Dispatched.Select(call => call.Index)
+            .Should().Equal(Enumerable.Range(0, failingIndex + 1));
         failed.Executions.Select(execution => execution.Call.Index)
             .Should().Equal(Enumerable.Range(0, failingIndex));
 
@@ -72,12 +48,6 @@ public sealed class ManagedPartialBatchFailureTests
         failed.Conversation[1].Calls.Select(call => call.Index).Should().Equal(0, 1, 2);
         failed.Conversation.Skip(2).Select(message => message.AnsweredCall!.Index)
             .Should().Equal(Enumerable.Range(0, failingIndex));
-    }
-
-    [Test]
-    public void PartialBatchFailureMatrix_CoversEveryFailureAndCallPosition()
-    {
-        EveryFailureAtEveryCall.Should().HaveCount(9);
     }
 
     private static string ThreeCallRequest() =>
