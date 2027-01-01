@@ -6,9 +6,11 @@ using LLama.Sampling;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
+// The models run side by side and share the processors: the threads of a single model wait for
+// each other at every step, which took longer than one thread on a busy machine.
 [TestFixtureSource(nameof(EveryModel))]
 [Category("NativeModel")]
-[NonParallelizable]
+[Parallelizable(ParallelScope.Self)]
 public sealed class NativeModelInferenceTests(string modelFile)
 {
     private LLamaWeights _weights = null!;
@@ -37,13 +39,15 @@ public sealed class NativeModelInferenceTests(string modelFile)
     public void LoadModel()
     {
         var path = NativeModelFiles.Require(modelFile);
+        var threads = Math.Max(1, Environment.ProcessorCount / NativeModelFiles.Names.Length);
 
         _modelParameters = new ModelParams(path)
         {
             ContextSize = 1_024,
             BatchSize = 128,
             GpuLayerCount = 0,
-            Threads = Math.Max(1, Environment.ProcessorCount / 2),
+            Threads = threads,
+            BatchThreads = threads,
         };
         _weights = LLamaWeights.LoadFromFile(_modelParameters);
         _specialTokens = ReadSpecialTokens();
