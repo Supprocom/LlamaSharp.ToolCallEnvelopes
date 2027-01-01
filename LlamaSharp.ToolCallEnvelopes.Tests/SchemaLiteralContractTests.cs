@@ -53,6 +53,35 @@ public sealed class SchemaLiteralContractTests
             .Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
+    [TestCase("\"enum\":[1000,2000]", "1000", 1000)]
+    [TestCase("\"enum\":[1e3,2000]", "1000", 1000)]
+    [TestCase("\"const\":2000000000", "2000000000", 2_000_000_000)]
+    [TestCase("\"const\":-20000.0", "-20000", -20_000)]
+    [TestCase("\"const\":0", "0", 0)]
+    public void Compile_WritesAWholeNumberInDigitsThatGetInt32Reads(
+        string constraint,
+        string written,
+        int value)
+    {
+        var turn = Turn(
+            Closed($"\"value\":{{\"type\":\"integer\",{constraint}}}", required: true),
+            ToolEnvelopeLimits.Constrained.MaxGeneratedNumberCharacters);
+        var reply = TestCatalog.ToolRequest("t", $"{{\"value\":{written}}}");
+
+        GrammarMatcher.Matches(turn.Grammar, "root", reply).Should().BeTrue();
+        turn.Prompt[0].Content.Should().Contain(written);
+        turn.Parse(reply).Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>()
+            .Which.Calls[0].Arguments.GetProperty("value").GetInt32().Should().Be(value);
+    }
+
+    [Test]
+    public void Compile_TakesTheSchemasOwnSpellingWhenOnlyThatFitsTheLimit()
+    {
+        var schema = Closed("\"value\":{\"type\":\"integer\",\"const\":12e3}", required: true);
+
+        Turn(schema, maximumNumberCharacters: 4).Grammar.Should().Contain("\"12e3\"");
+    }
+
     [Test]
     public void Compile_RejectsNumericLiteralWhenNoExactRepresentationFitsTheLimit(
         [Values("enum", "const")] string keyword,
