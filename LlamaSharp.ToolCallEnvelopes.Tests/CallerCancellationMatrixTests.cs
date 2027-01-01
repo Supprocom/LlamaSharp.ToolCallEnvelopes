@@ -3,113 +3,59 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class CallerCancellationMatrixTests
 {
-    private static readonly Type[] EventTypes =
-    [
-        typeof(ToolRunEvent.AttemptStarted),
-        typeof(ToolRunEvent.AssistantTextDelta),
-        typeof(ToolRunEvent.RefusalDelta),
-        typeof(ToolRunEvent.ToolArgumentsDelta),
-        typeof(ToolRunEvent.AttemptAccepted),
-        typeof(ToolRunEvent.AttemptRejected),
-        typeof(ToolRunEvent.ToolDispatchStarted),
-        typeof(ToolRunEvent.ToolDispatchCompleted),
-    ];
-
-    public static IEnumerable<TestCaseData> EveryObserverBoundary =>
-        EventTypes.Select(type =>
-            new TestCaseData(type).SetArgDisplayNames(type.Name));
-
-    public static IEnumerable<TestCaseData> EveryInferenceBoundary
-    {
-        get
-        {
-            yield return new TestCaseData(CancellationBoundary.InferAsync);
-            yield return new TestCaseData(CancellationBoundary.GetAsyncEnumerator);
-            yield return new TestCaseData(CancellationBoundary.MoveNextAsync);
-            yield return new TestCaseData(CancellationBoundary.DisposeAsync);
-        }
-    }
-
     [Test]
     public async Task PreCanceledRun_DoesNotStartObserverInferenceOrDispatch()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var executor = new QueueExecutor("""{"text":"unused"}""");
-        var observerCount = 0;
-        var dispatchCount = 0;
+        var probe = new ManagedRunProbe(executor) { Cancellation = cancellation.Token };
 
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) =>
-            {
-                dispatchCount++;
-                return ValueTask.FromResult("{}");
-            },
-            new ToolRunOptions
-            {
-                Observer = (_, _) =>
-                {
-                    observerCount++;
-                    return ValueTask.CompletedTask;
-                },
-            },
-            cancellation.Token);
+        Func<Task> run = probe.RunAsync;
 
         await run.Should().ThrowAsync<OperationCanceledException>();
-        observerCount.Should().Be(0);
+        probe.Events.Should().BeEmpty();
         executor.CallCount.Should().Be(0);
-        dispatchCount.Should().Be(0);
+        probe.Dispatched.Should().BeEmpty();
     }
 
-    [TestCaseSource(nameof(EveryObserverBoundary))]
+    [TestCaseSource(typeof(RunReaching), nameof(RunReaching.EventTypes))]
     public async Task CallerCancellationAtEveryObserverBoundary_StopsBeforeTheNextAction(
         Type eventType)
     {
         using var cancellation = new CancellationTokenSource();
-        var setup = SetupFor(eventType);
-        var observed = new List<ToolRunEvent>();
-        var dispatchCount = 0;
+        var setup = RunReaching.Event(eventType);
         var executor = new QueueExecutor(setup.Output);
-
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            setup.Plan,
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) =>
-            {
-                dispatchCount++;
-                return ValueTask.FromResult("{}");
-            },
-            new ToolRunOptions
+        var probe = new ManagedRunProbe(executor)
+        {
+            Plan = setup.Plan,
+            Options = new()
             {
                 InitialChoice = setup.Choice,
                 MaxAttemptsPerTurn = setup.MaxAttempts,
                 Observer = (update, _) =>
                 {
-                    observed.Add(update);
                     if (update.GetType() == eventType)
                         cancellation.Cancel();
                     return ValueTask.CompletedTask;
                 },
             },
-            cancellation.Token);
+            Cancellation = cancellation.Token,
+        };
+
+        Func<Task> run = probe.RunAsync;
 
         await run.Should().ThrowAsync<OperationCanceledException>();
-        observed[^1].GetType().Should().Be(eventType);
+        probe.Events[^1].GetType().Should().Be(eventType);
 
         var completedDispatch = eventType == typeof(ToolRunEvent.ToolDispatchCompleted);
-        dispatchCount.Should().Be(completedDispatch ? 1 : 0);
+        probe.Dispatched.Should().HaveCount(completedDispatch ? 1 : 0);
         executor.CallCount.Should().Be(eventType == typeof(ToolRunEvent.AttemptStarted) ? 0 : 1);
     }
 
-    [TestCaseSource(nameof(EveryInferenceBoundary))]
+    [Test]
     public async Task CallerCancellationAtEveryInferenceBoundary_IsNeverNormalizedAsFailure(
-        CancellationBoundary boundary)
+        [Values] CancellationBoundary boundary)
     {
         using var cancellation = new CancellationTokenSource();
         var sequence = new CancelingAsyncEnumerable(cancellation, boundary);
@@ -119,14 +65,9 @@ public sealed class CallerCancellationMatrixTests
                 cancellation.Cancel();
             return sequence;
         });
+        var probe = new ManagedRunProbe(executor) { Cancellation = cancellation.Token };
 
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) => ValueTask.FromResult("{}"),
-            cancellationToken: cancellation.Token);
+        Func<Task> run = probe.RunAsync;
 
         await run.Should().ThrowAsync<OperationCanceledException>();
         executor.CallCount.Should().Be(1);
@@ -137,69 +78,50 @@ public sealed class CallerCancellationMatrixTests
     public async Task DispatcherThatIgnoresNewCallerCancellation_CannotCommitItsResult()
     {
         using var cancellation = new CancellationTokenSource();
-        var request = TestCatalog.ToolRequest(
-            "get_weather",
-            """{"city":"Zagreb","unit":"celsius"}""");
-        var completedEvents = 0;
-
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            new QueueExecutor(request),
-            TestCatalog.Plan(),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) =>
+        var probe = new ManagedRunProbe(new QueueExecutor(TestCatalog.WeatherRequest()))
+        {
+            Dispatch = (_, _) =>
             {
                 cancellation.Cancel();
                 return ValueTask.FromResult("ignored cancellation");
             },
-            new ToolRunOptions
-            {
-                InitialChoice = ToolChoice.Required,
-                Observer = (update, _) =>
-                {
-                    if (update is ToolRunEvent.ToolDispatchCompleted)
-                        completedEvents++;
-                    return ValueTask.CompletedTask;
-                },
-            },
-            cancellation.Token);
+            Options = new() { InitialChoice = ToolChoice.Required },
+            Cancellation = cancellation.Token,
+        };
+
+        Func<Task> run = probe.RunAsync;
 
         await run.Should().ThrowAsync<OperationCanceledException>();
-        completedEvents.Should().Be(0);
+        probe.Events.OfType<ToolRunEvent.ToolDispatchCompleted>().Should().BeEmpty();
     }
 
-    [TestCaseSource(nameof(EveryObserverBoundary))]
+    [TestCaseSource(typeof(RunReaching), nameof(RunReaching.EventTypes))]
     public async Task AnObserverThatThrowsAsTheCallerCancels_LeavesTheRunCancelled(Type eventType)
     {
         using var cancellation = new CancellationTokenSource();
-        var setup = SetupFor(eventType);
-        var observed = new List<ToolRunEvent>();
+        var setup = RunReaching.Event(eventType);
         var executor = new QueueExecutor(setup.Output);
         var thrown = new InvalidOperationException("observer");
-
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            setup.Plan,
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) => ValueTask.FromResult("{}"),
-            new ToolRunOptions
+        var probe = new ManagedRunProbe(executor)
+        {
+            Plan = setup.Plan,
+            Options = new()
             {
                 InitialChoice = setup.Choice,
                 MaxAttemptsPerTurn = setup.MaxAttempts,
                 Observer = (update, _) =>
                 {
-                    observed.Add(update);
                     if (update.GetType() != eventType)
                         return ValueTask.CompletedTask;
                     cancellation.Cancel();
                     throw thrown;
                 },
             },
-            cancellation.Token);
+            Cancellation = cancellation.Token,
+        };
 
-        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
-        observed[^1].GetType().Should().Be(eventType);
+        await ShouldBeCancelledWith(probe.RunAsync, cancellation.Token, thrown);
+        probe.Events[^1].GetType().Should().Be(eventType);
         executor.CallCount.Should().Be(eventType == typeof(ToolRunEvent.AttemptStarted) ? 0 : 1);
     }
 
@@ -209,24 +131,20 @@ public sealed class CallerCancellationMatrixTests
         using var cancellation = new CancellationTokenSource();
         var executor = new QueueExecutor(TwoCalls());
         var thrown = new InvalidOperationException("dispatcher");
-        var dispatchCount = 0;
-
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(maxCalls: 2),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) =>
+        var probe = new ManagedRunProbe(executor)
+        {
+            Plan = TestCatalog.Plan(maxCalls: 2),
+            Dispatch = (_, _) =>
             {
-                dispatchCount++;
                 cancellation.Cancel();
                 throw thrown;
             },
-            new ToolRunOptions { InitialChoice = ToolChoice.Required },
-            cancellation.Token);
+            Options = new() { InitialChoice = ToolChoice.Required },
+            Cancellation = cancellation.Token,
+        };
 
-        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
-        dispatchCount.Should().Be(1);
+        await ShouldBeCancelledWith(probe.RunAsync, cancellation.Token, thrown);
+        probe.Dispatched.Should().ContainSingle();
         executor.CallCount.Should().Be(1);
     }
 
@@ -240,16 +158,9 @@ public sealed class CallerCancellationMatrixTests
             cancellation.Cancel();
             throw thrown;
         });
+        var probe = new ManagedRunProbe(executor) { Cancellation = cancellation.Token };
 
-        Func<Task> run = async () => await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) => ValueTask.FromResult("{}"),
-            cancellationToken: cancellation.Token);
-
-        await ShouldBeCancelledWith(run, cancellation.Token, thrown);
+        await ShouldBeCancelledWith(probe.RunAsync, cancellation.Token, thrown);
         executor.CallCount.Should().Be(1);
     }
 
@@ -257,18 +168,16 @@ public sealed class CallerCancellationMatrixTests
     public async Task TheSameThrowWithoutACancellation_IsStillAFailure()
     {
         var thrown = new InvalidOperationException("dispatcher");
+        var probe = new ManagedRunProbe(new QueueExecutor(TwoCalls()))
+        {
+            Plan = TestCatalog.Plan(maxCalls: 2),
+            Dispatch = (_, _) => throw thrown,
+            Options = new() { InitialChoice = ToolChoice.Required },
+        };
 
-        var result = await ToolEnvelopeRunner.RunAsync(
-            new QueueExecutor(TwoCalls()),
-            TestCatalog.Plan(maxCalls: 2),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) => throw thrown,
-            new ToolRunOptions { InitialChoice = ToolChoice.Required });
+        var failed = await probe.FailAsync(ToolRunFailureCode.ToolExecutionFailed);
 
-        var failure = result.Should().BeOfType<ToolRunResult.Failed>().Which.Failure;
-        failure.Code.Should().Be(ToolRunFailureCode.ToolExecutionFailed);
-        failure.Exception.Should().BeSameAs(thrown);
+        failed.Failure.Exception.Should().BeSameAs(thrown);
     }
 
     private static string TwoCalls()
@@ -288,56 +197,6 @@ public sealed class CallerCancellationMatrixTests
         cancelled.InnerException.Should().BeSameAs(thrown);
     }
 
-    [Test]
-    public void CancellationMatrix_CoversEveryPublicObserverEvent()
-    {
-        var publicEvents = typeof(ToolRunEvent).GetNestedTypes()
-            .Where(type => type.IsNestedPublic)
-            .ToArray();
-
-        EventTypes.Should().BeEquivalentTo(publicEvents);
-    }
-
-    private static CancellationSetup SetupFor(Type eventType)
-    {
-        if (eventType == typeof(ToolRunEvent.RefusalDelta))
-        {
-            return new CancellationSetup(
-                TestCatalog.Plan(allowRefusal: true),
-                ToolChoice.None,
-                """{"refusal":"declined"}""",
-                1);
-        }
-
-        if (eventType == typeof(ToolRunEvent.AssistantTextDelta)
-            || eventType == typeof(ToolRunEvent.AttemptAccepted)
-            || eventType == typeof(ToolRunEvent.AttemptStarted))
-        {
-            return new CancellationSetup(
-                TestCatalog.Plan(),
-                ToolChoice.None,
-                """{"text":"done"}""",
-                1);
-        }
-
-        if (eventType == typeof(ToolRunEvent.AttemptRejected))
-        {
-            return new CancellationSetup(
-                TestCatalog.Plan(),
-                ToolChoice.Auto,
-                "not json",
-                2);
-        }
-
-        return new CancellationSetup(
-            TestCatalog.Plan(),
-            ToolChoice.Required,
-            TestCatalog.ToolRequest(
-                "get_weather",
-                """{"city":"Zagreb","unit":"celsius"}"""),
-            1);
-    }
-
     public enum CancellationBoundary
     {
         InferAsync,
@@ -345,12 +204,6 @@ public sealed class CallerCancellationMatrixTests
         MoveNextAsync,
         DisposeAsync,
     }
-
-    private sealed record CancellationSetup(
-        ToolEnvelopePlan Plan,
-        ToolChoice Choice,
-        string Output,
-        int MaxAttempts);
 
     private sealed class CancelingAsyncEnumerable(
         CancellationTokenSource cancellation,
