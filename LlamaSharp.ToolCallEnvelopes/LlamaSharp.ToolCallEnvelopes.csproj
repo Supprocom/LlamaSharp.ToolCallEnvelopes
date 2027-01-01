@@ -13,7 +13,7 @@
     <Description>Commercial or AGPL-3.0. Reliable LlamaSharp tool calling with a compiled JSON contract, manual turns, and managed orchestration.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
-    <PackageReleaseNotes>- An integer enum or const such as 1000 is written as 1000. Before, the grammar allowed only the shorter 1E3, and GetInt32 throws a FormatException on that. Versions 0.2.0 to 0.2.7 are affected.
+    <PackageReleaseNotes>- An integer enum or const such as 1000 is written as 1000. Before, the grammar allowed only the shorter 1E3, and GetInt32 throws a FormatException on that.
 
 This version comes with version $(SupprocomCommercialLicenseVersion) of the Supprocom Commercial License.
 
