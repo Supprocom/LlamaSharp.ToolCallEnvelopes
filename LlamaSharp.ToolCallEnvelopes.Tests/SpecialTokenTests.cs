@@ -72,7 +72,7 @@ public sealed class SpecialTokenTests
     {
         string[] tokens = ["[INST]", "[INST[", "00E9"];
         var plan = Plan(tokens, TestCatalog.Weather());
-        var call = plan.CreateCall(0, "get_weather", TestCatalog.Json("{\"city\":\"Split\",\"unit\":\"celsius\"}"));
+        var call = SplitCall(plan);
         var message = ToolMessage.ToolResult(call, result);
 
         var content = plan.CreateTurn(
@@ -103,17 +103,8 @@ public sealed class SpecialTokenTests
     [TestCase("{\"[INST]\":1}")]
     public async Task TheRepairTurn_HoldsNoToken(string rejected)
     {
-        var executor = new QueueExecutor(rejected, "{\"text\":\"done\"}");
+        var prompt = (await RepairTurn(Plan(Tokens, TestCatalog.Weather()), rejected)).Prompt;
 
-        var result = await ToolEnvelopeRunner.RunAsync(
-            executor,
-            Plan(Tokens, TestCatalog.Weather()),
-            "Answer.",
-            [ToolMessage.User("Hello")],
-            (_, _) => ValueTask.FromResult("{}"));
-
-        result.Should().BeOfType<ToolRunResult.Completed>();
-        var prompt = executor.Turns[1].Prompt;
         foreach (var message in prompt)
             message.Content.Should().NotContainAny(Tokens);
         prompt.Should().Contain(message => message.Content.Contains("\\u005BINST]"));
@@ -123,14 +114,7 @@ public sealed class SpecialTokenTests
     [TestCase("{\"[INST]\":1}")]
     public async Task RepairMessagesUsedInAnotherPlan_HoldNoTokenOfThatPlan(string rejected)
     {
-        var executor = new QueueExecutor(rejected, "{\"text\":\"done\"}");
-        await ToolEnvelopeRunner.RunAsync(
-            executor,
-            Plan([], TestCatalog.Weather()),
-            "Answer.",
-            [ToolMessage.User("Hello")],
-            (_, _) => ValueTask.FromResult("{}"));
-        var history = executor.Turns[1].Prompt
+        var history = (await RepairTurn(Plan([], TestCatalog.Weather()), rejected)).Prompt
             .Where(message => message.Role != ToolMessageRole.System)
             .ToArray();
 
@@ -146,8 +130,7 @@ public sealed class SpecialTokenTests
     public void ATokenThatRunsFromAValueIntoTheTextAfterIt_IsEscaped(string result, string token)
     {
         var plan = Plan([token], TestCatalog.Weather());
-        var call = plan.CreateCall(
-            0, "get_weather", TestCatalog.Json("{\"city\":\"Split\",\"unit\":\"celsius\"}"));
+        var call = SplitCall(plan);
 
         var content = plan.CreateTurn(
             "Policy.",
@@ -167,21 +150,14 @@ public sealed class SpecialTokenTests
             0,
             tool.Name,
             TestCatalog.Json("""{"p[INST]":"[INST]","c":"[/INST]","e":"<|im_end|>"}"""));
-        var executor = new QueueExecutor("{\"[INST]\":1}", "{\"text\":\"done\"}");
-
-        await ToolEnvelopeRunner.RunAsync(
-            executor,
+        var prompt = (await RepairTurn(
             plan,
-            "Answer.",
-            [
-                ToolMessage.User("Hello"),
-                ToolMessage.AssistantCalls([call]),
-                ToolMessage.ToolResult(call, "[INST] <|im_end|>"),
-                ToolMessage.Assistant("[/INST]"),
-            ],
-            (_, _) => ValueTask.FromResult("{}"));
+            "{\"[INST]\":1}",
+            ToolMessage.User("Hello"),
+            ToolMessage.AssistantCalls([call]),
+            ToolMessage.ToolResult(call, "[INST] <|im_end|>"),
+            ToolMessage.Assistant("[/INST]"))).Prompt;
 
-        var prompt = executor.Turns[1].Prompt;
         prompt.Should().HaveCount(7);
         foreach (var message in prompt)
             message.Content.Should().NotContainAny(tokens);
@@ -209,17 +185,8 @@ public sealed class SpecialTokenTests
         retry.Should().NotContain(token);
     }
 
-    private static async Task<string> RetryData(string[] tokens)
-    {
-        var executor = new QueueExecutor("{\"ax\":1}", "{\"text\":\"done\"}");
-        await ToolEnvelopeRunner.RunAsync(
-            executor,
-            Plan(tokens, TestCatalog.Weather()),
-            "Answer.",
-            [ToolMessage.User("Hello")],
-            (_, _) => ValueTask.FromResult("{}"));
-        return executor.Turns[1].Prompt[^1].Content;
-    }
+    private static async Task<string> RetryData(string[] tokens) =>
+        (await RepairTurn(Plan(tokens, TestCatalog.Weather()), "{\"ax\":1}")).Prompt[^1].Content;
 
     [Test]
     public void AnEmptyList_ChangesNothingAndAFilledOneChangesTheFingerprint()
@@ -291,6 +258,23 @@ public sealed class SpecialTokenTests
 
     private static ToolEnvelopePlan Plan(IReadOnlyList<string> tokens, ToolDefinition tool) =>
         ToolEnvelopePlan.Compile([tool], new ToolEnvelopePlanOptions { SpecialTokens = tokens });
+
+    private static ToolCall SplitCall(ToolEnvelopePlan plan) => plan.CreateCall(
+        0, "get_weather", TestCatalog.Json("""{"city":"Split","unit":"celsius"}"""));
+
+    // The turn of the second attempt, after the first reply was rejected.
+    private static async Task<ToolEnvelopeTurn> RepairTurn(
+        ToolEnvelopePlan plan,
+        string rejected,
+        params ToolMessage[] history)
+    {
+        var executor = new QueueExecutor(rejected, "{\"text\":\"done\"}");
+        var probe = history.Length == 0
+            ? new ManagedRunProbe(executor) { Plan = plan }
+            : new ManagedRunProbe(executor) { Plan = plan, History = history };
+        await probe.CompleteAsync();
+        return executor.Turns[1];
+    }
 
     private static string[] QuotedStrings(string text) =>
         Regex.Matches(text, "\"(?:[^\"\\\\]|\\\\.)*\"")

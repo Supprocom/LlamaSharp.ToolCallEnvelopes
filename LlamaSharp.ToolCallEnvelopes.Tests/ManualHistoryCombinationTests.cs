@@ -3,42 +3,24 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ManualHistoryCombinationTests
 {
-    private static readonly ToolChoice[] Choices =
-    [
-        ToolChoice.Auto,
-        ToolChoice.None,
-        ToolChoice.Required,
-        ToolChoice.Named("get_weather"),
-    ];
-
-    public static IEnumerable<TestCaseData> EveryLiberalHistoryAndChoice
-    {
-        get
-        {
-            foreach (var sequence in HistorySequences(maximumLength: 3))
-                foreach (var choice in Choices)
-                {
-                    var displaySequence = sequence.Length == 0 ? "empty" : sequence;
-                    yield return new TestCaseData(sequence, choice)
-                        .SetName($"Manual_history_{displaySequence}_choice_{Safe(choice)}");
-                }
-        }
-    }
-
-    public static IEnumerable<TestCaseData> EverySystemInsertionIndex =>
-        Enumerable.Range(0, 5)
-            .Select(index => new TestCaseData(index).SetName($"Rejects_system_at_{index}"));
-
-    [TestCaseSource(nameof(EveryLiberalHistoryAndChoice))]
+    [Test]
     public void EveryNonSystemHistoryOrder_RemainsAvailableToManualControl(
-        string sequence,
-        ToolChoice choice)
+        [ValueSource(nameof(HistorySequences))] string sequence,
+        [Values(
+            ToolChoiceKind.Auto,
+            ToolChoiceKind.None,
+            ToolChoiceKind.Required,
+            ToolChoiceKind.Named)] ToolChoiceKind kind)
     {
+        var choice = kind switch
+        {
+            ToolChoiceKind.Auto => ToolChoice.Auto,
+            ToolChoiceKind.None => ToolChoice.None,
+            ToolChoiceKind.Required => ToolChoice.Required,
+            _ => ToolChoice.Named("get_weather"),
+        };
         var plan = TestCatalog.Plan();
-        var call = plan.CreateCall(
-            0,
-            "get_weather",
-            TestCatalog.Json("{\"city\":\"Zagreb\",\"unit\":\"celsius\"}"));
+        var call = WeatherCall(plan);
         var messages = sequence.Select(symbol => Message(symbol, call)).ToArray();
 
         var turn = plan.CreateTurn("Policy.", messages, choice);
@@ -48,14 +30,12 @@ public sealed class ManualHistoryCombinationTests
         turn.Prompt.Skip(1).Should().Equal(messages);
     }
 
-    [TestCaseSource(nameof(EverySystemInsertionIndex))]
-    public void SystemMessagesAreRejectedAtEveryHistoryPosition(int insertionIndex)
+    [Test]
+    public void SystemMessagesAreRejectedAtEveryHistoryPosition(
+        [Range(0, 4)] int insertionIndex)
     {
         var plan = TestCatalog.Plan();
-        var call = plan.CreateCall(
-            0,
-            "get_weather",
-            TestCatalog.Json("{\"city\":\"Zagreb\",\"unit\":\"celsius\"}"));
+        var call = WeatherCall(plan);
         var messages = new List<ToolMessage>
         {
             ToolMessage.User("User."),
@@ -72,14 +52,8 @@ public sealed class ManualHistoryCombinationTests
             .WithMessage($"*message {insertionIndex} has the System role*");
     }
 
-    [Test]
-    public void GeneratedManualHistoryMatrix_CoversEveryDeclaredCombinationExactlyOnce()
-    {
-        var cases = EveryLiberalHistoryAndChoice.ToArray();
-
-        cases.Should().HaveCount(340);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-    }
+    private static ToolCall WeatherCall(ToolEnvelopePlan plan) => plan.CreateCall(
+        0, "get_weather", TestCatalog.Json("""{"city":"Zagreb","unit":"celsius"}"""));
 
     private static ToolMessage Message(char symbol, ToolCall call) => symbol switch
     {
@@ -93,21 +67,19 @@ public sealed class ManualHistoryCombinationTests
             "The manual-history matrix contains an unknown message symbol."),
     };
 
-    private static IEnumerable<string> HistorySequences(int maximumLength)
+    // The empty history and every order of up to three of the four message kinds.
+    private static IEnumerable<string> HistorySequences()
     {
-        yield return string.Empty;
-        var current = new List<string> { string.Empty };
-        for (var length = 1; length <= maximumLength; length++)
+        string[] longest = [string.Empty];
+        IEnumerable<string> all = longest;
+        for (var length = 1; length <= 3; length++)
         {
-            current = current
-                .SelectMany(prefix => new[] { 'U', 'A', 'C', 'R' }
-                    .Select(symbol => prefix + symbol))
-                .ToList();
-            foreach (var sequence in current)
-                yield return sequence;
+            longest = longest
+                .SelectMany(prefix => "UACR".Select(symbol => prefix + symbol))
+                .ToArray();
+            all = all.Concat(longest);
         }
-    }
 
-    private static string Safe(ToolChoice choice) =>
-        choice.ToString().Replace('(', '_').Replace(")", string.Empty);
+        return all;
+    }
 }

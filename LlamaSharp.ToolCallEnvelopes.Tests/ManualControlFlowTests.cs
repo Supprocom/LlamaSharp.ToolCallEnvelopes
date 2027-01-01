@@ -6,30 +6,17 @@ public sealed class ManualControlFlowTests
 {
     private const string SystemPrompt = "Use current data and return one concise answer.";
 
-    public static IEnumerable<TestCaseData> EveryChoice
-    {
-        get
-        {
-            yield return ChoiceCase(
-                ToolChoice.Auto,
-                """{"text":"Automatic answer."}""",
-                typeof(ToolEnvelopeOutcome.AssistantMessage));
-            yield return ChoiceCase(
-                ToolChoice.None,
-                """{"text":"Final answer."}""",
-                typeof(ToolEnvelopeOutcome.AssistantMessage));
-            yield return ChoiceCase(
-                ToolChoice.Required,
-                TestCatalog.ToolRequest(
-                    "get_weather",
-                    """{"city":"Zagreb","unit":"celsius"}"""),
-                typeof(ToolEnvelopeOutcome.ToolRequest));
-            yield return ChoiceCase(
-                ToolChoice.Named("search"),
-                TestCatalog.ToolRequest("search", """{"query":"Zagreb"}"""),
-                typeof(ToolEnvelopeOutcome.ToolRequest));
-        }
-    }
+    private static readonly TestCaseData[] EveryChoice =
+    [
+        new(ToolChoice.Auto, """{"text":"Automatic answer."}""",
+            typeof(ToolEnvelopeOutcome.AssistantMessage)),
+        new(ToolChoice.None, """{"text":"Final answer."}""",
+            typeof(ToolEnvelopeOutcome.AssistantMessage)),
+        new(ToolChoice.Required, TestCatalog.WeatherRequest(),
+            typeof(ToolEnvelopeOutcome.ToolRequest)),
+        new(ToolChoice.Named("search"), TestCatalog.ToolRequest("search", """{"query":"Zagreb"}"""),
+            typeof(ToolEnvelopeOutcome.ToolRequest)),
+    ];
 
     [Test]
     public void BufferedHost_CompletesTwoToolCallsAndAFinalAnswer()
@@ -101,9 +88,7 @@ public sealed class ManualControlFlowTests
             ToolMessage.User("What is the weather in Zagreb?"),
         };
         var toolTurn = plan.CreateTurn(SystemPrompt, conversation, ToolChoice.Required);
-        var toolResponse = TestCatalog.ToolRequest(
-            "get_weather",
-            """{"city":"Zagreb","unit":"celsius"}""");
+        var toolResponse = TestCatalog.WeatherRequest();
 
         var (toolOutcome, toolUpdates) = await ReadExistingHostStream(
             toolTurn,
@@ -188,9 +173,7 @@ public sealed class ManualControlFlowTests
         [
             """{"text":"A tool was required."}""",
             """{"tool_calls":[{"name":"get_weather","arguments":null}]}""",
-            TestCatalog.ToolRequest(
-                "get_weather",
-                """{"city":"Zagreb","unit":"celsius"}"""),
+            TestCatalog.WeatherRequest(),
         ]);
         var errors = new List<ToolEnvelopeError>();
         ToolEnvelopeOutcome? accepted = null;
@@ -265,13 +248,6 @@ public sealed class ManualControlFlowTests
             yield return response.Substring(offset, Math.Min(fragmentLength, response.Length - offset));
         }
     }
-
-    private static TestCaseData ChoiceCase(
-        ToolChoice choice,
-        string hostOutput,
-        Type expectedOutcomeType) =>
-        new TestCaseData(choice, hostOutput, expectedOutcomeType)
-            .SetName($"Manual_choice_{choice}");
 
     private static string CurrentSourcePath()
     {

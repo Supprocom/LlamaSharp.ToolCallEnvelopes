@@ -3,92 +3,60 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ManagedRunnerCombinationTests
 {
-    public static IEnumerable<TestCaseData> EveryManagedOptionCombination
-    {
-        get
-        {
-            var initialChoices = new[]
-            {
-                ToolChoice.Auto,
-                ToolChoice.None,
-                ToolChoice.Required,
-                ToolChoice.Named("get_weather"),
-            };
-            var followUpChoices = new[] { ToolChoice.Auto, ToolChoice.None };
-
-            foreach (var initial in initialChoices)
-                foreach (var followUp in followUpChoices)
-                    foreach (var allowRefusal in new[] { false, true })
-                        foreach (var maxAttempts in new[] { 1, 2 })
-                            foreach (var maxTurns in new[] { 1, 2 })
-                                foreach (var observe in new[] { false, true })
-                                {
-                                    yield return new TestCaseData(
-                                            initial,
-                                            followUp,
-                                            allowRefusal,
-                                            maxAttempts,
-                                            maxTurns,
-                                            observe)
-                                        .SetName(
-                                            $"Managed_initial_{Safe(initial)}_follow_{Safe(followUp)}_"
-                                            + $"refusal_{allowRefusal}_attempts_{maxAttempts}_turns_{maxTurns}_"
-                                            + $"observer_{observe}");
-                                }
-        }
-    }
-
-    [TestCaseSource(nameof(EveryManagedOptionCombination))]
+    [Test]
     public async Task EveryManagedOptionCombination_FollowsOneDeterministicPipeline(
-        ToolChoice initial,
-        ToolChoice followUp,
-        bool allowRefusal,
-        int maxAttempts,
-        int maxTurns,
-        bool observe)
+        [Values(
+            ToolChoiceKind.Auto,
+            ToolChoiceKind.None,
+            ToolChoiceKind.Required,
+            ToolChoiceKind.Named)] ToolChoiceKind initialKind,
+        [Values(ToolChoiceKind.Auto, ToolChoiceKind.None)] ToolChoiceKind followUpKind,
+        [Values] bool allowRefusal,
+        [Values(1, 2)] int maxAttempts,
+        [Values(1, 2)] int maxTurns,
+        [Values] bool observe)
     {
+        var initial = Choice(initialKind);
+        var followUp = Choice(followUpKind);
         var requestsTool = initial.Kind is ToolChoiceKind.Required or ToolChoiceKind.Named
                            || initial.Kind == ToolChoiceKind.Auto && maxTurns == 2;
         var reachesFollowUp = requestsTool && maxTurns == 2;
         var semanticTurns = reachesFollowUp ? 2 : 1;
         var outputs = new List<string>();
         AddAttempt(outputs, requestsTool
-            ? TestCatalog.ToolRequest(
-                "get_weather",
-                """{"city":"Zagreb","unit":"celsius"}""")
+            ? TestCatalog.WeatherRequest()
             : FinalOutput(allowRefusal), maxAttempts);
         if (reachesFollowUp)
             AddAttempt(outputs, FinalOutput(allowRefusal), maxAttempts);
 
-        var events = new List<ToolRunEvent>();
-        ToolRunObserver? observer = observe
-            ? (update, _) =>
-            {
-                events.Add(update);
-                return ValueTask.CompletedTask;
-            }
-        : null;
         var executor = new QueueExecutor(outputs.ToArray());
         var dispatchCount = 0;
+        var plan = TestCatalog.Plan(allowRefusal: allowRefusal);
+        ToolDispatcher dispatch = (_, _) =>
+        {
+            dispatchCount++;
+            return ValueTask.FromResult("{}");
+        };
+        var options = new ToolRunOptions
+        {
+            InitialChoice = initial,
+            FollowUpChoice = followUp,
+            MaxAttemptsPerTurn = maxAttempts,
+            MaxModelTurns = maxTurns,
+        };
+        var probe = new ManagedRunProbe(executor)
+        {
+            Plan = plan,
+            Dispatch = dispatch,
+            Options = options,
+        };
 
-        var result = await ToolEnvelopeRunner.RunAsync(
-            executor,
-            TestCatalog.Plan(allowRefusal: allowRefusal),
-            "Policy.",
-            [ToolMessage.User("Request.")],
-            (_, _) =>
-            {
-                dispatchCount++;
-                return ValueTask.FromResult("{}");
-            },
-            new ToolRunOptions
-            {
-                InitialChoice = initial,
-                FollowUpChoice = followUp,
-                MaxAttemptsPerTurn = maxAttempts,
-                MaxModelTurns = maxTurns,
-                Observer = observer,
-            });
+        // The probe always has an observer, so the run without one calls the runner itself.
+        var result = observe
+            ? await probe.RunAsync()
+            : await ToolEnvelopeRunner.RunAsync(
+                executor, plan, "Policy.", [ToolMessage.User("Request.")], dispatch, options);
+        var events = probe.Events;
 
         if (requestsTool && !reachesFollowUp)
         {
@@ -131,15 +99,6 @@ public sealed class ManagedRunnerCombinationTests
         }
     }
 
-    [Test]
-    public void GeneratedManagedMatrix_CoversEveryCombinationExactlyOnce()
-    {
-        var cases = EveryManagedOptionCombination.ToArray();
-
-        cases.Should().HaveCount(128);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-    }
-
     private static void AddAttempt(List<string> outputs, string validOutput, int maxAttempts)
     {
         if (maxAttempts == 2)
@@ -151,6 +110,11 @@ public sealed class ManagedRunnerCombinationTests
         ? """{"refusal":"declined"}"""
         : """{"text":"done"}""";
 
-    private static string Safe(ToolChoice choice) =>
-        choice.ToString().Replace('(', '_').Replace(")", string.Empty);
+    private static ToolChoice Choice(ToolChoiceKind kind) => kind switch
+    {
+        ToolChoiceKind.Auto => ToolChoice.Auto,
+        ToolChoiceKind.None => ToolChoice.None,
+        ToolChoiceKind.Required => ToolChoice.Required,
+        _ => ToolChoice.Named("get_weather"),
+    };
 }

@@ -14,11 +14,7 @@ public sealed class ConcurrencyTests
         {
             0 => new ParseCase(ToolChoice.Auto, """{"text":"done"}"""),
             1 => new ParseCase(ToolChoice.None, """{"refusal":"declined"}"""),
-            2 => new ParseCase(
-                ToolChoice.Required,
-                TestCatalog.ToolRequest(
-                    "get_weather",
-                    """{"city":"Zagreb","unit":"celsius"}""")),
+            2 => new ParseCase(ToolChoice.Required, TestCatalog.WeatherRequest()),
             _ => new ParseCase(
                 ToolChoice.Named("search"),
                 TestCatalog.ToolRequest("search", """{"query":"Zagreb"}""")),
@@ -48,9 +44,7 @@ public sealed class ConcurrencyTests
         var runs = Enumerable.Range(0, 64).Select(async index =>
         {
             var executor = new QueueExecutor(
-                TestCatalog.ToolRequest(
-                    "get_weather",
-                    $$"""{"city":"City {{index}}","unit":"celsius"}"""),
+                TestCatalog.WeatherRequest($"City {index}"),
                 $$"""{"text":"Result {{index}}"}""");
             var result = await ToolEnvelopeRunner.RunAsync(
                 executor,
