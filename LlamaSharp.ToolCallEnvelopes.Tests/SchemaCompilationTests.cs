@@ -1,245 +1,162 @@
+using static LlamaSharp.ToolCallEnvelopes.Tests.TestCatalog;
+using static LlamaSharp.ToolCallEnvelopes.ToolEnvelopePlanDiagnosticCode;
+
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
 [TestFixture]
 public sealed class SchemaCompilationTests
 {
-    public static IEnumerable<TestCaseData> UnsupportedSchemas
-    {
-        get
-        {
-            yield return Invalid(
-                """{"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/type",
-                "missing type");
-            yield return Invalid(
-                """{"type":"array","items":{"type":"string"}}""",
-                ToolEnvelopePlanDiagnosticCode.NonObjectSchema,
-                "/type",
-                "non-object root");
-            yield return Invalid(
-                """{"type":"object","properties":{}}""",
-                ToolEnvelopePlanDiagnosticCode.OpenObject,
-                "/additionalProperties",
-                "missing closed-object declaration");
-            yield return Invalid(
-                """{"type":"object","properties":{},"additionalProperties":true}""",
-                ToolEnvelopePlanDiagnosticCode.OpenObject,
-                "/additionalProperties",
-                "open object");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"pattern\":\"abc\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/pattern",
-                "pattern");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"format\":\"date\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/format",
-                "format");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"allOf\":[]}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/allOf",
-                "allOf");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"oneOf\":[]}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/oneOf",
-                "oneOf");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"anyOf\":[]}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/anyOf",
-                "anyOf");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"not\":{}}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/not",
-                "not");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"integer\",\"exclusiveMinimum\":0}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/exclusiveMinimum",
-                "exclusive bound");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"uniqueItems\":true}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/uniqueItems",
-                "unique items");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"const\":{}}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/const",
-                "object const");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"enum\":[[]]}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/enum",
-                "array enum");
-            yield return Invalid(
-                """{"$id":"https://example.com/tool","type":"object","properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/$id",
-                "root identifier");
-            yield return Invalid(
-                Closed("\"x\":{\"$anchor\":\"value\",\"type\":\"string\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/$anchor",
-                "nested anchor");
-            yield return Invalid(
-                Closed(
-                    "\"x\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
-                    + "\"type\":\"string\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/properties/x/$schema",
-                "nested dialect");
-            yield return Invalid(
-                """{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/$schema",
-                "unsupported root dialect");
-            yield return Invalid(
-                """{"$schema":2020,"type":"object","properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/$schema",
-                "non-string root dialect");
-            yield return Invalid(
-                """{"type":"object","properties":{},"required":["missing"],"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                "/required",
-                "unknown required property");
-            yield return Invalid(
-                """{"type":"object","properties":{"x":{"type":"string"}},"required":["x","x"],"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                "/required/1",
-                "duplicate required property");
-            yield return Invalid(
-                """{"type":"object","properties":{"x":{"type":"string"}},"required":[1],"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                "/required/0",
-                "non-string required property");
-            yield return Invalid(
-                """{"type":"object","properties":[],"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties",
-                "invalid properties container");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"array\"}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/x/items",
-                "missing item schema");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"array\",\"items\":\"string\"}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/x/items",
-                "non-object item schema");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"minLength\":5,\"maxLength\":2}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x",
-                "inverted string bounds");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":5,\"maxItems\":2}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x",
-                "inverted array bounds");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"number\",\"minimum\":5,\"maximum\":2}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x",
-                "inverted numeric bounds");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"enum\":[]}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x/enum",
-                "empty enum");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"enum\":[1]}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x/enum/0",
-                "wrong enum type");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"integer\",\"const\":1.5}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x/const",
-                "wrong const type");
-            yield return Invalid(
-                Closed("\"x\":{\"type\":\"string\",\"enum\":[\"a\"],\"const\":\"b\"}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/x",
-                "const outside enum");
-            yield return Invalid(
-                Closed("\"x\":{\"$ref\":\"#/$defs/missing\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnknownReference,
-                "/properties/x/$ref",
-                "unknown reference");
-            yield return Invalid(
-                Closed("\"x\":{\"$ref\":\"https://example.com/schema\"}"),
-                ToolEnvelopePlanDiagnosticCode.UnknownReference,
-                "/properties/x/$ref",
-                "external reference");
-            yield return Invalid(
-                """
-                {
-                  "type":"object",
-                  "$defs":{"node":{"type":"object","properties":{"next":{"$ref":"#/$defs/node"}},"additionalProperties":false}},
-                  "properties":{"node":{"$ref":"#/$defs/node"}},
-                  "additionalProperties":false
-                }
-                """,
-                ToolEnvelopePlanDiagnosticCode.CircularReference,
-                "/$defs/node/properties/next/$ref",
-                "recursive reference");
-            yield return Invalid(
-                """{"type":"object","type":"object","properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.DuplicateSchemaProperty,
-                "/type",
-                "duplicate schema keyword");
-            yield return Invalid(
-                """{"type":"object","properties":{"x":{"type":"string"},"x":{"type":"string"}},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.DuplicateSchemaProperty,
-                "/properties/x",
-                "duplicate parameter property");
-            yield return Invalid(
-                """{"type":"object","definitions":{},"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/definitions",
-                "non-profile definitions keyword");
-            yield return Invalid(
-                """{"type":"object","$defs":[],"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/$defs",
-                "non-object definitions container");
-            yield return Invalid(
-                """{"type":"object","$defs":{"x":{"type":"string"},"x":{"type":"number"}},"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.DuplicateSchemaProperty,
-                "/$defs/x",
-                "duplicate definition name");
-            yield return Invalid(
-                """{"type":"object","$defs":{"unused":{"type":"string","pattern":"x"}},"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                "/$defs/unused/pattern",
-                "unsupported keyword in unused definition");
-            yield return Invalid(
-                """{"type":"object","$defs":{"unused":{"$ref":"#/$defs/unused"}},"properties":{},"additionalProperties":false}""",
-                ToolEnvelopePlanDiagnosticCode.CircularReference,
-                "/$defs/unused/$ref",
-                "unused recursive definition");
-            yield return Invalid(
-                """
-                {
-                  "type":"object",
-                  "$defs":{"a~2b":{"type":"string"}},
-                  "properties":{"x":{"$ref":"#/$defs/a~2b"}},
-                  "additionalProperties":false
-                }
-                """,
-                ToolEnvelopePlanDiagnosticCode.UnknownReference,
-                "/properties/x/$ref",
-                "invalid JSON Pointer escape");
-        }
-    }
+    public static IEnumerable<TestCaseData> UnsupportedSchemas =>
+    [
+        Invalid(
+            """{"properties":{},"additionalProperties":false}""",
+            InvalidSchema, "/type", "missing type"),
+        Invalid(
+            """{"type":"array","items":{"type":"string"}}""",
+            NonObjectSchema, "/type", "non-object root"),
+        Invalid(
+            """{"type":"object","properties":{}}""",
+            OpenObject, "/additionalProperties", "missing closed-object declaration"),
+        Invalid(
+            """{"type":"object","properties":{},"additionalProperties":true}""",
+            OpenObject, "/additionalProperties", "open object"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"pattern\":\"abc\"}"),
+            UnsupportedKeyword, "/properties/x/pattern", "pattern"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"format\":\"date\"}"),
+            UnsupportedKeyword, "/properties/x/format", "format"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"allOf\":[]}"),
+            UnsupportedKeyword, "/properties/x/allOf", "allOf"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"oneOf\":[]}"),
+            UnsupportedKeyword, "/properties/x/oneOf", "oneOf"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"anyOf\":[]}"),
+            UnsupportedKeyword, "/properties/x/anyOf", "anyOf"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"not\":{}}"),
+            UnsupportedKeyword, "/properties/x/not", "not"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"integer\",\"exclusiveMinimum\":0}"),
+            UnsupportedKeyword, "/properties/x/exclusiveMinimum", "exclusive bound"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"uniqueItems\":true}"),
+            UnsupportedKeyword, "/properties/x/uniqueItems", "unique items"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"const\":{}}"),
+            UnsupportedKeyword, "/properties/x/const", "object const"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"enum\":[[]]}"),
+            UnsupportedKeyword, "/properties/x/enum", "array enum"),
+        Invalid(
+            """{"$id":"https://example.com/tool","type":"object","properties":{},"additionalProperties":false}""",
+            UnsupportedKeyword, "/$id", "root identifier"),
+        Invalid(
+            Closed("\"x\":{\"$anchor\":\"value\",\"type\":\"string\"}"),
+            UnsupportedKeyword, "/properties/x/$anchor", "nested anchor"),
+        Invalid(
+            Closed(
+                "\"x\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
+                + "\"type\":\"string\"}"),
+            UnsupportedKeyword, "/properties/x/$schema", "nested dialect"),
+        Invalid(
+            """{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{},"additionalProperties":false}""",
+            UnsupportedKeyword, "/$schema", "unsupported root dialect"),
+        Invalid(
+            """{"$schema":2020,"type":"object","properties":{},"additionalProperties":false}""",
+            UnsupportedKeyword, "/$schema", "non-string root dialect"),
+        Invalid(
+            """{"type":"object","properties":{},"required":["missing"],"additionalProperties":false}""",
+            InvalidRequiredProperty, "/required", "unknown required property"),
+        Invalid(
+            """{"type":"object","properties":{"x":{"type":"string"}},"required":["x","x"],"additionalProperties":false}""",
+            InvalidRequiredProperty, "/required/1", "duplicate required property"),
+        Invalid(
+            """{"type":"object","properties":{"x":{"type":"string"}},"required":[1],"additionalProperties":false}""",
+            InvalidRequiredProperty, "/required/0", "non-string required property"),
+        Invalid(
+            """{"type":"object","properties":[],"additionalProperties":false}""",
+            InvalidSchema, "/properties", "invalid properties container"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"array\"}"),
+            InvalidSchema, "/properties/x/items", "missing item schema"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"array\",\"items\":\"string\"}"),
+            InvalidSchema, "/properties/x/items", "non-object item schema"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"minLength\":5,\"maxLength\":2}"),
+            InvalidConstraint, "/properties/x", "inverted string bounds"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":5,\"maxItems\":2}"),
+            InvalidConstraint, "/properties/x", "inverted array bounds"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"number\",\"minimum\":5,\"maximum\":2}"),
+            InvalidConstraint, "/properties/x", "inverted numeric bounds"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"enum\":[]}"),
+            InvalidConstraint, "/properties/x/enum", "empty enum"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"enum\":[1]}"),
+            InvalidConstraint, "/properties/x/enum/0", "wrong enum type"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"integer\",\"const\":1.5}"),
+            InvalidConstraint, "/properties/x/const", "wrong const type"),
+        Invalid(
+            Closed("\"x\":{\"type\":\"string\",\"enum\":[\"a\"],\"const\":\"b\"}"),
+            InvalidConstraint, "/properties/x", "const outside enum"),
+        Invalid(
+            Closed("\"x\":{\"$ref\":\"#/$defs/missing\"}"),
+            UnknownReference, "/properties/x/$ref", "unknown reference"),
+        Invalid(
+            Closed("\"x\":{\"$ref\":\"https://example.com/schema\"}"),
+            UnknownReference, "/properties/x/$ref", "external reference"),
+        Invalid(
+            """
+            {
+              "type":"object",
+              "$defs":{"node":{"type":"object","properties":{"next":{"$ref":"#/$defs/node"}},"additionalProperties":false}},
+              "properties":{"node":{"$ref":"#/$defs/node"}},
+              "additionalProperties":false
+            }
+            """,
+            CircularReference, "/$defs/node/properties/next/$ref", "recursive reference"),
+        Invalid(
+            """{"type":"object","type":"object","properties":{},"additionalProperties":false}""",
+            DuplicateSchemaProperty, "/type", "duplicate schema keyword"),
+        Invalid(
+            """{"type":"object","properties":{"x":{"type":"string"},"x":{"type":"string"}},"additionalProperties":false}""",
+            DuplicateSchemaProperty, "/properties/x", "duplicate parameter property"),
+        Invalid(
+            """{"type":"object","definitions":{},"properties":{},"additionalProperties":false}""",
+            UnsupportedKeyword, "/definitions", "non-profile definitions keyword"),
+        Invalid(
+            """{"type":"object","$defs":[],"properties":{},"additionalProperties":false}""",
+            InvalidSchema, "/$defs", "non-object definitions container"),
+        Invalid(
+            """{"type":"object","$defs":{"x":{"type":"string"},"x":{"type":"number"}},"properties":{},"additionalProperties":false}""",
+            DuplicateSchemaProperty, "/$defs/x", "duplicate definition name"),
+        Invalid(
+            """{"type":"object","$defs":{"unused":{"type":"string","pattern":"x"}},"properties":{},"additionalProperties":false}""",
+            UnsupportedKeyword, "/$defs/unused/pattern", "unsupported keyword in unused definition"),
+        Invalid(
+            """{"type":"object","$defs":{"unused":{"$ref":"#/$defs/unused"}},"properties":{},"additionalProperties":false}""",
+            CircularReference, "/$defs/unused/$ref", "unused recursive definition"),
+        Invalid(
+            """
+            {
+              "type":"object",
+              "$defs":{"a~2b":{"type":"string"}},
+              "properties":{"x":{"$ref":"#/$defs/a~2b"}},
+              "additionalProperties":false
+            }
+            """,
+            UnknownReference, "/properties/x/$ref", "invalid JSON Pointer escape"),
+        Invalid(
+            Closed("\"a/b~c\":{\"type\":\"string\",\"pattern\":\"x\"}"),
+            UnsupportedKeyword, "/properties/a~1b~0c/pattern", "escaped pointer segments"),
+    ];
 
     [Test]
     public void Compile_AcceptsTheExactBoundedProfileAndAcyclicReferences()
@@ -290,86 +207,51 @@ public sealed class SchemaCompilationTests
     public void Compile_RejectsUnsupportedOrAmbiguousSchemas(
         string schema,
         ToolEnvelopePlanDiagnosticCode expectedCode,
-        string expectedPointer)
-    {
-        var tool = ToolDefinition.Parse("test", "Tests one schema.", schema);
+        string expectedPointer) =>
+        DiagnosticsFor(schema).Should().Contain(diagnostic =>
+            diagnostic.Code == expectedCode && diagnostic.JsonPointer == expectedPointer);
 
-        var act = () => TestCatalog.Plan(tools: [tool]);
+    private const string ThreeObjectsDeep =
+        """
+        {
+          "type":"object",
+          "properties":{
+            "a":{"type":"object","properties":{
+              "b":{"type":"object","properties":{
+                "c":{"type":"string"}
+              },"additionalProperties":false}
+            },"additionalProperties":false}
+          },
+          "additionalProperties":false
+        }
+        """;
 
-        act.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(diagnostic =>
-                diagnostic.Code == expectedCode
-                && diagnostic.JsonPointer == expectedPointer);
-    }
+    private const string FourProperties =
+        "\"p0\":{\"type\":\"string\"},\"p1\":{\"type\":\"string\"},"
+        + "\"p2\":{\"type\":\"string\"},\"p3\":{\"type\":\"string\"}";
 
-    [Test]
-    public void Compile_EscapesJsonPointerSegmentsInDiagnostics()
-    {
-        var schema = Closed("\"a/b~c\":{\"type\":\"string\",\"pattern\":\"x\"}");
+    private const string FourValues =
+        "\"value\":{\"type\":\"string\",\"enum\":[\"v0\",\"v1\",\"v2\",\"v3\"]}";
 
-        var act = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("test", "Tests pointers.", schema)]);
+    private const string LongValue = "\"value\":{\"type\":\"string\",\"enum\":[\"long\"]}";
 
-        act.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(diagnostic =>
-                diagnostic.JsonPointer == "/properties/a~1b~0c/pattern");
-    }
+    private static readonly ToolEnvelopeLimits Bounded = ToolEnvelopeLimits.Constrained;
 
-    [Test]
-    public void Compile_RejectsSchemaDepthPropertyEnumTextAndRuleBudgets()
-    {
-        const string deep =
-            """
-            {
-              "type":"object",
-              "properties":{
-                "a":{"type":"object","properties":{
-                  "b":{"type":"object","properties":{
-                    "c":{"type":"string"}
-                  },"additionalProperties":false}
-                },"additionalProperties":false}
-              },
-              "additionalProperties":false
-            }
-            """;
-        var manyProperties = string.Join(
-            ",",
-            Enumerable.Range(0, 4).Select(index => $"\"p{index}\":{{\"type\":\"string\"}}"));
-        var manyEnums = string.Join(",", Enumerable.Range(0, 4).Select(index => $"\"v{index}\""));
+    public static IEnumerable<TestCaseData> ExceededBudgets =>
+    [
+        Budget(ThreeObjectsDeep, Bounded with { MaxSchemaDepth = 3 }, SchemaTooDeep),
+        Budget(Closed(FourProperties), Bounded with { MaxPropertiesPerObject = 3 }, TooManyProperties),
+        Budget(Closed(FourValues), Bounded with { MaxEnumValues = 3 }, TooManyEnumValues),
+        Budget(Closed(LongValue), Bounded with { MaxEnumTextCharacters = 3 }, EnumTextTooLong),
+        Budget(Closed(FourProperties), Bounded with { MaxSchemaRules = 3 }, TooManySchemaRules),
+    ];
 
-        var depthAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("deep", "Deep.", deep)],
-            limits: ToolEnvelopeLimits.Constrained with { MaxSchemaDepth = 3 });
-        var propertyAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("wide", "Wide.", Closed(manyProperties))],
-            limits: ToolEnvelopeLimits.Constrained with { MaxPropertiesPerObject = 3 });
-        var enumAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse(
-                "enum_test",
-                "Enum.",
-                Closed($"\"value\":{{\"type\":\"string\",\"enum\":[{manyEnums}]}}"))],
-            limits: ToolEnvelopeLimits.Constrained with { MaxEnumValues = 3 });
-        var enumTextAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse(
-                "enum_text",
-                "Enum text.",
-                Closed("\"value\":{\"type\":\"string\",\"enum\":[\"long\"]}"))],
-            limits: ToolEnvelopeLimits.Constrained with { MaxEnumTextCharacters = 3 });
-        var rulesAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("rules", "Rules.", Closed(manyProperties))],
-            limits: ToolEnvelopeLimits.Constrained with { MaxSchemaRules = 3 });
-
-        depthAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.SchemaTooDeep);
-        propertyAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.TooManyProperties);
-        enumAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.TooManyEnumValues);
-        enumTextAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.EnumTextTooLong);
-        rulesAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.TooManySchemaRules);
-    }
+    [TestCaseSource(nameof(ExceededBudgets))]
+    public void Compile_RejectsSchemaDepthPropertyEnumTextAndRuleBudgets(
+        string schema,
+        ToolEnvelopeLimits limits,
+        ToolEnvelopePlanDiagnosticCode expectedCode) =>
+        DiagnosticsFor(schema, limits).Should().Contain(d => d.Code == expectedCode);
 
     [Test]
     public void Compile_RejectsDescriptionsThatExceedOrBreakPromptDataLines()
@@ -378,16 +260,8 @@ public sealed class SchemaCompilationTests
         var control = Closed("\"x\":{\"type\":\"string\",\"description\":\"line\\nbreak\"}");
         var limits = ToolEnvelopeLimits.Constrained with { MaxParameterDescriptionCharacters = 4 };
 
-        var longAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("long", "Long.", tooLong)],
-            limits: limits);
-        var controlAct = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("control", "Control.", control)]);
-
-        longAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.DescriptionTooLong);
-        controlAct.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(d => d.Code == ToolEnvelopePlanDiagnosticCode.InvalidSchema);
+        DiagnosticsFor(tooLong, limits).Should().Contain(d => d.Code == DescriptionTooLong);
+        DiagnosticsFor(control).Should().Contain(d => d.Code == InvalidSchema);
     }
 
     [Test]
@@ -422,14 +296,9 @@ public sealed class SchemaCompilationTests
             }
             """;
 
-        var act = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("depth", "Tests reference depth.", schema)],
-            limits: ToolEnvelopeLimits.Constrained with { MaxSchemaDepth = 4 });
-
-        act.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(diagnostic =>
-                diagnostic.Code == ToolEnvelopePlanDiagnosticCode.SchemaTooDeep
-                && diagnostic.JsonPointer == "/properties/wrapper/properties/inner/properties/deep/$ref");
+        DiagnosticsFor(schema, Bounded with { MaxSchemaDepth = 4 }).Should().Contain(diagnostic =>
+            diagnostic.Code == SchemaTooDeep
+            && diagnostic.JsonPointer == "/properties/wrapper/properties/inner/properties/deep/$ref");
     }
 
     [Test]
@@ -438,61 +307,29 @@ public sealed class SchemaCompilationTests
         var schema = Closed(
             "\"label\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":3,\"enum\":[\"x\",\"ok\",\"long\"]},"
             + "\"score\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3,\"enum\":[0,2,4]}");
-        var turn = TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("bounded", "Uses bounded enums.", schema)]);
+        var turn = Turn(ToolChoice.Required, tools: [Tool(schema)]);
 
         turn.Grammar.Should().Contain("\"\\\"ok\\\"\"")
             .And.Contain("\"2\"")
             .And.NotContain("\"\\\"x\\\"\"")
             .And.NotContain("\"\\\"long\\\"\"")
             .And.NotContain("\"0\" | \"2\" | \"4\"");
-        turn.Parse(TestCatalog.ToolRequest("bounded", """{"label":"ok","score":2}"""))
+        turn.Parse(ToolRequest("t", """{"label":"ok","score":2}"""))
             .Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
-        turn.TryParse(
-            TestCatalog.ToolRequest("bounded", """{"label":"x","score":2}"""),
-            out _,
-            out var error).Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        turn.ErrorFor(ToolRequest("t", """{"label":"x","score":2}""")).Code
+            .Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
     [TestCase("\"value\":{\"type\":\"string\",\"minLength\":2,\"enum\":[\"x\"]}")]
     [TestCase("\"value\":{\"type\":\"integer\",\"minimum\":2,\"enum\":[1]}")]
     [TestCase("\"value\":{\"type\":\"string\",\"maxLength\":1,\"const\":\"long\"}")]
     [TestCase("\"value\":{\"type\":\"number\",\"maximum\":1,\"const\":2}")]
-    public void Compile_RejectsUnsatisfiablePrimitiveLiterals(string propertySchema)
-    {
-        var act = () => TestCatalog.Plan(
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "unsatisfiable",
-                    "Rejects impossible literal constraints.",
-                    Closed(propertySchema)),
-            ]);
-
-        act.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(diagnostic =>
-                diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidConstraint);
-    }
-
+    // The last two are numeric literals outside the decimal profile.
     [TestCase("\"value\":{\"type\":\"number\",\"enum\":[1e100]}")]
     [TestCase("\"value\":{\"type\":\"number\",\"const\":1e100}")]
-    public void Compile_RejectsNumericLiteralsOutsideTheDecimalProfile(string propertySchema)
-    {
-        var act = () => TestCatalog.Plan(
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "decimal_only",
-                    "Uses decimal-valued numbers.",
-                    Closed(propertySchema)),
-            ]);
-
-        act.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().Contain(diagnostic =>
-                diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidConstraint);
-    }
+    public void Compile_RejectsLiteralsThatNoValueCanTake(string propertySchema) =>
+        DiagnosticsFor(Closed(propertySchema))
+            .Should().Contain(diagnostic => diagnostic.Code == InvalidConstraint);
 
     [Test]
     public void Compile_RejectsSchemasBeforeWalkingPastTheConfiguredCharacterBudget()
@@ -521,21 +358,17 @@ public sealed class SchemaCompilationTests
     [TestCase("\"value\":{\"type\":\"null\",\"enum\":[null,null]}")]
     public void Compile_RejectsSemanticallyDuplicateEnumValues(string propertySchema)
     {
-        var compile = () => TestCatalog.Plan(
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "duplicates",
-                    "Rejects duplicate literals.",
-                    Closed(propertySchema)),
-            ]);
-
-        compile.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().ContainSingle(diagnostic =>
-                diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidConstraint
-                && diagnostic.JsonPointer == "/properties/value/enum/1"
-                && diagnostic.Message.Contains("index 0", StringComparison.Ordinal));
+        DiagnosticsFor(Closed(propertySchema)).Should().ContainSingle(diagnostic =>
+            diagnostic.Code == InvalidConstraint
+            && diagnostic.JsonPointer == "/properties/value/enum/1"
+            && diagnostic.Message.Contains("index 0", StringComparison.Ordinal));
     }
+
+    private static TestCaseData Budget(
+        string schema,
+        ToolEnvelopeLimits limits,
+        ToolEnvelopePlanDiagnosticCode code) =>
+        new TestCaseData(schema, limits, code).SetName($"{{m}}_{code}");
 
     private static TestCaseData Invalid(
         string schema,
@@ -543,7 +376,4 @@ public sealed class SchemaCompilationTests
         string pointer,
         string name) =>
         new TestCaseData(schema, code, pointer).SetName($"Rejects_{name.Replace(' ', '_')}");
-
-    private static string Closed(string properties) =>
-        $"{{\"type\":\"object\",\"properties\":{{{properties}}},\"additionalProperties\":false}}";
 }
