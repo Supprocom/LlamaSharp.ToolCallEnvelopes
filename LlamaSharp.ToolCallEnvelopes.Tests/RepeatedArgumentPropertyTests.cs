@@ -60,12 +60,9 @@ public sealed class RepeatedArgumentPropertyTests
     [Test]
     public void TheMessage_NamesTheRepeatedProperty()
     {
-        Turn().TryParse(
-            TestCatalog.ToolRequest("repeat", """{"a":1,"a":2}"""),
-            out _,
-            out var error).Should().BeFalse();
+        var error = Turn().ErrorFor(TestCatalog.ToolRequest("repeat", """{"a":1,"a":2}"""));
 
-        error!.Message.Should().Contain("Property 'a' is repeated.")
+        error.Message.Should().Contain("Property 'a' is repeated.")
             .And.Contain("(DuplicateProperty)");
     }
 

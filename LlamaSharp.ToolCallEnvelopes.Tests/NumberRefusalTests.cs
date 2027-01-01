@@ -76,33 +76,27 @@ public sealed class NumberRefusalTests
         var turn = Turn("number", constraint, maximumCharacters: 8);
 
         turn.Grammar.Should().Contain("\"12345E-9\"");
-        turn.TryParse(Request("12345E-9"), out _, out _).Should().BeTrue();
-        turn.TryParse(Request("0.000012345"), out _, out var error).Should().BeFalse();
-        error!.Message.Should().Contain("within 8 characters");
+        turn.AcceptsValue("12345E-9").Should().BeTrue();
+        turn.ErrorFor(TestCatalog.ValueRequest("0.000012345"))
+            .Message.Should().Contain("within 8 characters");
     }
 
     private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(
         string type,
         string constraint,
-        int maximumCharacters = 128)
-    {
-        Action compile = () => Turn(type, constraint, maximumCharacters);
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
+        int maximumCharacters = 128) =>
+        TestCatalog.DiagnosticsFor(
+            TestCatalog.Closed(Property(type, constraint)),
+            Limits(maximumCharacters));
 
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
+    private static string Property(string type, string constraint) =>
+        $"\"v\":{{\"type\":\"{type}\",{constraint}}}";
 
-    private static ToolEnvelopeTurn Turn(string type, string constraint, int maximumCharacters)
-    {
-        var schema =
-            $"{{\"type\":\"object\",\"properties\":{{\"v\":{{\"type\":\"{type}\","
-            + $"{constraint}}}}},\"additionalProperties\":false}}";
-        return TestCatalog.Turn(
-            tools: [ToolDefinition.Parse("t", "Test.", schema)],
-            limits: ToolEnvelopeLimits.Constrained with
-            {
-                MaxGeneratedNumberCharacters = maximumCharacters,
-            });
-    }
+    private static ToolEnvelopeLimits Limits(int maximumCharacters) =>
+        ToolEnvelopeLimits.Constrained with { MaxGeneratedNumberCharacters = maximumCharacters };
+
+    private static ToolEnvelopeTurn Turn(string type, string constraint, int maximumCharacters) =>
+        TestCatalog.Turn(
+            tools: [TestCatalog.Tool(TestCatalog.Closed(Property(type, constraint)))],
+            limits: Limits(maximumCharacters));
 }

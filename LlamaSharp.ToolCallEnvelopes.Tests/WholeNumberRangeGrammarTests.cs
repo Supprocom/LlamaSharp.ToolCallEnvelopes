@@ -43,7 +43,7 @@ public sealed class WholeNumberRangeGrammarTests
         var turn = Turn("number", ToolEnvelopeLimits.Constrained);
 
         GrammarMatcher.Matches(turn.Grammar, "number-value", value).Should().BeTrue();
-        turn.TryParse(Request(value), out _, out _).Should().BeTrue();
+        turn.AcceptsValue(value).Should().BeTrue();
     }
 
     [TestCaseSource(nameof(Refused))]
@@ -52,7 +52,7 @@ public sealed class WholeNumberRangeGrammarTests
         var turn = Turn("number", ToolEnvelopeLimits.Constrained);
 
         GrammarMatcher.Matches(turn.Grammar, "number-value", value).Should().BeFalse();
-        turn.TryParse(Request(value), out _, out _).Should().BeFalse();
+        turn.AcceptsValue(value).Should().BeFalse();
     }
 
     [Test]
@@ -77,16 +77,6 @@ public sealed class WholeNumberRangeGrammarTests
             + "| \"-\" ( \"0\" | [1-9] negative-integer-digit-up-to-2 )");
     }
 
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
-
-    private static ToolEnvelopeTurn Turn(string type, ToolEnvelopeLimits limits)
-    {
-        var schema = "{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"" + type
-                     + "\"}},\"required\":[\"v\"],\"additionalProperties\":false}";
-        return TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("t", "Test.", schema)],
-            limits: limits);
-    }
+    private static ToolEnvelopeTurn Turn(string type, ToolEnvelopeLimits limits) =>
+        TestCatalog.ValueTurn($"{{\"type\":\"{type}\"}}", limits);
 }

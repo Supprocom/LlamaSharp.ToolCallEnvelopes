@@ -13,10 +13,10 @@ public sealed class CountKeywordTests
         var text = Turn($$"""{"type":"string","maxLength":{{written}}}""");
         var array = Turn($$"""{"type":"array","items":{"type":"null"},"maxItems":{{written}}}""");
 
-        Accepts(text, $"\"{new string('a', count)}\"").Should().BeTrue();
-        Accepts(text, $"\"{new string('a', count + 1)}\"").Should().BeFalse();
-        Accepts(array, Nulls(count)).Should().BeTrue();
-        Accepts(array, Nulls(count + 1)).Should().BeFalse();
+        text.AcceptsValue($"\"{new string('a', count)}\"").Should().BeTrue();
+        text.AcceptsValue($"\"{new string('a', count + 1)}\"").Should().BeFalse();
+        array.AcceptsValue(Nulls(count)).Should().BeTrue();
+        array.AcceptsValue(Nulls(count + 1)).Should().BeFalse();
     }
 
     [TestCase("""{"type":"string","minLength":2.0}""", "\"ab\"", "\"a\"")]
@@ -28,13 +28,13 @@ public sealed class CountKeywordTests
     {
         var turn = Turn(schema);
 
-        Accepts(turn, accepted).Should().BeTrue();
-        Accepts(turn, refused).Should().BeFalse();
+        turn.AcceptsValue(accepted).Should().BeTrue();
+        turn.AcceptsValue(refused).Should().BeFalse();
     }
 
     [Test]
     public void Compile_AcceptsTheLargestCount() =>
-        Accepts(Turn("""{"type":"string","maxLength":2147483647.0}"""), "\"a\"")
+        Turn("""{"type":"string","maxLength":2147483647.0}""").AcceptsValue("\"a\"")
             .Should().BeTrue();
 
     [Test]
@@ -56,20 +56,7 @@ public sealed class CountKeywordTests
         diagnostic.Message.Should().Contain("must be an integer from 0 to 2147483647");
     }
 
-    private static ToolEnvelopeTurn Turn(string property) =>
-        TestCatalog.Turn(
-            ToolChoice.Required,
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "count",
-                    "Checks counts.",
-                    "{\"type\":\"object\",\"properties\":{\"v\":" + property
-                    + "},\"required\":[\"v\"],\"additionalProperties\":false}"),
-            ]);
-
-    private static bool Accepts(ToolEnvelopeTurn turn, string value) =>
-        turn.TryParse(TestCatalog.ToolRequest("count", $"{{\"v\":{value}}}"), out _, out _);
+    private static ToolEnvelopeTurn Turn(string property) => TestCatalog.ValueTurn(property);
 
     private static string Nulls(int count) =>
         "[" + string.Join(',', Enumerable.Repeat("null", count)) + "]";
