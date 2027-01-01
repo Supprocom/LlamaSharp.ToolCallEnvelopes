@@ -16,17 +16,20 @@ internal static class Commands
 
         switch (args[0])
         {
-            case "verify-coverage" when args.Length == 2:
-                CoverageCheck.Run(args[1]);
+            case "verify-coverage" when args is [_, var directory]:
+                CoverageCheck.Run(directory);
                 return 0;
-            case "verify-package" when args.Length == 2 || args is [_, _, "--expected-commit", _]:
-                PackageCheck.Run(args[1], args.Length == 4 ? args[3] : null);
+            case "verify-package" when args is [_, var directory]:
+                PackageCheck.Run(directory, null);
                 return 0;
-            case "test-consumer" when args.Length == 2:
-                ConsumerCheck.Run(args[1]);
+            case "verify-package" when args is [_, var directory, "--expected-commit", var commit]:
+                PackageCheck.Run(directory, commit);
                 return 0;
-            case "test-native" when args.Length == 2:
-                ConsumerCheck.RunNative(args[1]);
+            case "test-consumer" when args is [_, var directory]:
+                ConsumerCheck.Run(directory);
+                return 0;
+            case "test-native" when args is [_, var directory]:
+                ConsumerCheck.RunNative(directory);
                 return 0;
             default:
                 throw new CheckFailedException(Usage);

@@ -6,6 +6,8 @@ namespace ReleaseChecks;
 
 internal static class CoverageCheck
 {
+    // UGG override: UGG7001
+    // Why: the release rule itself; a lower rate fails the check, which prints both numbers.
     private const double ReleaseGate = 0.90;
 
     private static readonly string[] CoreFiles =

@@ -15,6 +15,8 @@ internal static class Program
     private const string ModelFileName = "qwen2.5-0.5b-instruct-q4_0.gguf";
     private const string ModelUrl =
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf";
+    // UGG override: UGG7001
+    // Why: the exact size of the model file at ModelUrl; a file of another size is refused with both sizes.
     private const long ExpectedModelBytes = 428_730_208;
 
     public static async Task<int> Main()
@@ -34,7 +36,6 @@ internal static class Program
                 ContextSize = 2_048,
                 BatchSize = 128,
                 GpuLayerCount = 0,
-                Threads = Math.Max(1, Environment.ProcessorCount / 2),
             };
 
             Console.WriteLine("Loading model...");
@@ -287,6 +288,8 @@ internal static class Program
         var expectedDownload = response.Content.Headers.ContentLength ?? ExpectedModelBytes;
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var target = File.Create(temporaryPath);
+        // UGG override: UGG7001
+        // Why: the size of one read; the loop goes on to the end of the file whatever it is.
         var buffer = new byte[1024 * 1024];
         var stopwatch = Stopwatch.StartNew();
         var lastReport = TimeSpan.Zero;
@@ -370,6 +373,8 @@ internal static class Program
             LLamaWeights weights,
             IReadOnlyList<ToolMessage> messages)
         {
+            // UGG override: UGG7001
+            // Why: the prompt has to end where the model's own reply begins, in every turn.
             var template = new LLamaTemplate(weights, strict: true)
             {
                 AddAssistant = true,

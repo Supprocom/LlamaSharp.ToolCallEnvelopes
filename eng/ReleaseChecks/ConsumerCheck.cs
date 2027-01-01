@@ -43,7 +43,9 @@ internal static partial class ConsumerCheck
         string[] native = ["-r", runtime, "-p:PublishAot=true"];
         var (project, versionProperty) = Restore(packageDirectory, NativeWorkingDirectory, native);
 
-        var published = Path.Combine(Path.GetDirectoryName(project)!, "native");
+        var folder = Path.GetDirectoryName(project)
+            ?? throw new UnreachableException($"The project file '{project}' always lies in a folder.");
+        var published = Path.Combine(folder, "native");
         var log = new List<string>();
         var publishExitCode = Dotnet(
             ["publish", project, versionProperty, "--configuration", "Release", "--no-restore", .. native, "--output", published],
