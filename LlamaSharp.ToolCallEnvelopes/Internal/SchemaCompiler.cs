@@ -190,11 +190,17 @@ internal sealed class SchemaCompiler
 
     private SchemaNode Keep(SchemaNode node, bool allowsNull, string pointer)
     {
-        if (allowsNull)
+        if (allowsNull && LiteralsHoldNull(node))
             node = node with { AllowsNull = true };
         _compiledByPointer[pointer] = node;
         return node;
     }
+
+    // Where there is a const or an enum, it says itself whether null is one of its values.
+    private static bool LiteralsHoldNull(SchemaNode node) =>
+        node.Constant is not { ValueKind: not JsonValueKind.Null }
+        && (node.EnumValues.Count == 0
+            || node.EnumValues.Any(value => value.ValueKind == JsonValueKind.Null));
 
     private void CompileDefinitions(JsonElement definitions, string pointer)
     {

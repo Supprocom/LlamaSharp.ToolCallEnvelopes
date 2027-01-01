@@ -83,7 +83,9 @@ public sealed class NullableValueTests
         AssertRefused(listing, unlisted);
         AssertAccepted(lacking, listed);
         AssertRefused(lacking, "null");
-        listing.Prompt[0].Content.Should().Contain($"one of [{values},null]");
+        listing.Prompt[0].Content.Should()
+            .Contain($"{type} or null, required, one of [{values},null]");
+        lacking.Prompt[0].Content.Should().Contain($"{type}, required, one of [{values}]");
     }
 
     [Test]
@@ -105,6 +107,8 @@ public sealed class NullableValueTests
         AssertRefused(onlyNull, "\"a\"");
         AssertAccepted(onlyText, "\"a\"");
         AssertRefused(onlyText, "null");
+        onlyNull.Prompt[0].Content.Should().Contain("string or null, required, exactly null");
+        onlyText.Prompt[0].Content.Should().Contain("string, required, exactly \"a\"");
     }
 
     [TestCase("enum", "\"enum\":[\"a\",null]", "/properties/v/enum/1")]

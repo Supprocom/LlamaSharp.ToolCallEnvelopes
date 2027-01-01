@@ -17,7 +17,10 @@ internal static class SchemaValidator
             return TryValidateOnFreshStack(schema, value, pointer, limits, out violation);
 
         if (schema.AllowsNull && value.ValueKind == JsonValueKind.Null)
-            return TryValidateNull(schema, pointer, out violation);
+        {
+            violation = null;
+            return true;
+        }
 
         switch (schema.Kind, value.ValueKind)
         {
@@ -61,22 +64,6 @@ internal static class SchemaValidator
         if (schema.Constant is { } constant && !matches(constant))
             violation = NotTheConstant(pointer);
         else if (schema.EnumValues.Count > 0 && !schema.EnumValues.Any(matches))
-            violation = NotInTheEnumeration(pointer);
-        else
-            violation = null;
-        return violation is null;
-    }
-
-    // The type allows null here; const and enum still have to hold it.
-    private static bool TryValidateNull(
-        SchemaNode schema,
-        string pointer,
-        [NotNullWhen(false)] out SchemaViolation? violation)
-    {
-        if (schema.Constant is { } constant && constant.ValueKind != JsonValueKind.Null)
-            violation = NotTheConstant(pointer);
-        else if (schema.EnumValues.Count > 0
-                 && !schema.EnumValues.Any(value => value.ValueKind == JsonValueKind.Null))
             violation = NotInTheEnumeration(pointer);
         else
             violation = null;
