@@ -109,6 +109,24 @@ public sealed class NumberRefusalTests
             diagnostic.Message.Should().Contain($"minimum {minimum} and maximum none");
     }
 
+    // The model could start an optional property and not finish it, so it's refused as well.
+    [TestCase("")]
+    [TestCase("\"v\"")]
+    public void RangeThatNoWritableNumberFitsIn_IsRefusedForOptionalAndRequired(string required)
+    {
+        var schema =
+            "{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"integer\","
+            + Range("1.2", "1.8") + "}},\"required\":[" + required
+            + "],\"additionalProperties\":false}";
+
+        Action compile = () => TestCatalog.Plan(tools: [ToolDefinition.Parse("t", "Test.", schema)]);
+
+        compile.Should().Throw<ToolEnvelopePlanException>()
+            .Which.Diagnostics.Should().ContainSingle()
+            .Which.Message.Should().StartWith("No integer with minimum 1.2 and maximum 1.8");
+    }
+
+    [TestCase("number", "0.001", "0.001", 8, "0.001")]
     [TestCase("number", "0.001", "0.0019", 8, "0.001")]
     [TestCase("number", "-0.0019", "-0.001", 8, "-0.001")]
     [TestCase("number", "0.0019", "0.002", 8, "0.002")]
@@ -118,7 +136,7 @@ public sealed class NumberRefusalTests
     [TestCase("integer", "1.2", "2", 128, "2")]
     [TestCase("integer", "9999", null, 4, "9999")]
     [TestCase("integer", null, "-999", 4, "-999")]
-    public void RangeWithOneWritableNumber_Compiles(
+    public void RangeWithExactlyOneWritableNumber_Compiles(
         string type,
         string? minimum,
         string? maximum,
