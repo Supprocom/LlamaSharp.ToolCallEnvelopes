@@ -96,7 +96,7 @@ The host still maps `turn.Prompt` through the model's native chat template and
 attaches `turn.Grammar` with start rule `root`. It keeps its existing inference,
 retry, dispatch, history, and persistence code. The complete manual turn,
 streaming, and tool-loop examples are in
-[manual control](docs/manual-control.md).
+[manual control](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes/blob/main/docs/manual-control.md).
 
 Read [getting started](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes/blob/main/docs/getting-started.md)
 for the managed path, [manual control](https://github.com/Supprocom/LlamaSharp.ToolCallEnvelopes/blob/main/docs/manual-control.md)
