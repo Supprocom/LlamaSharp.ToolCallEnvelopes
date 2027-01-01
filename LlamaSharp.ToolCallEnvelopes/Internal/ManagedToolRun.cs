@@ -3,55 +3,34 @@ using System.Diagnostics;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
-internal sealed class ManagedToolRun
+internal sealed class ManagedToolRun(
+    ILlamaSharpToolExecutor executor,
+    ToolEnvelopePlan plan,
+    string systemPrompt,
+    IEnumerable<ToolMessage> history,
+    ToolEnvelopeTurn firstTurn,
+    ToolDispatcher dispatch,
+    ToolRunOptions options,
+    CancellationToken cancellationToken)
 {
-    private readonly ILlamaSharpToolExecutor _executor;
-    private readonly ToolEnvelopePlan _plan;
-    private readonly string _systemPrompt;
-    private readonly ToolEnvelopeTurn _firstTurn;
-    private readonly ToolDispatcher _dispatch;
-    private readonly ToolRunOptions _options;
-    private readonly CancellationToken _cancellationToken;
-    private readonly List<ToolMessage> _history;
+    private readonly List<ToolMessage> _history = history.ToList();
     private readonly List<ToolExecution> _executions = [];
     private readonly Stopwatch _clock = new();
-    private ToolChoice _choice;
-    private RunPosition _lastPosition;
-
-    internal ManagedToolRun(
-        ILlamaSharpToolExecutor executor,
-        ToolEnvelopePlan plan,
-        string systemPrompt,
-        IEnumerable<ToolMessage> history,
-        ToolEnvelopeTurn firstTurn,
-        ToolDispatcher dispatch,
-        ToolRunOptions options,
-        CancellationToken cancellationToken)
-    {
-        _executor = executor;
-        _plan = plan;
-        _systemPrompt = systemPrompt;
-        _history = history.ToList();
-        _firstTurn = firstTurn;
-        _dispatch = dispatch;
-        _options = options;
-        _cancellationToken = cancellationToken;
-        _choice = options.InitialChoice;
-    }
+    private ToolChoice _choice = options.InitialChoice;
 
     internal async Task<ToolRunResult> RunAsync()
     {
-        _cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
         _clock.Start();
         var lastPosition = default(RunPosition);
 
         try
         {
-            for (var turnIndex = 0; turnIndex < _options.MaxModelTurns; turnIndex++)
+            for (var turnIndex = 0; turnIndex < options.MaxModelTurns; turnIndex++)
             {
                 var turn = turnIndex == 0
-                    ? _firstTurn
-                    : _plan.CreateTurn(_systemPrompt, _history, _choice);
+                    ? firstTurn
+                    : plan.CreateTurn(systemPrompt, _history, _choice);
                 var accepted = await GenerateValidOutcomeAsync(turnIndex, turn)
                     .ConfigureAwait(false);
                 lastPosition = accepted.Position;
@@ -64,12 +43,12 @@ internal sealed class ManagedToolRun
 
                 var request = (ToolEnvelopeOutcome.ToolRequest)accepted.Outcome;
                 await DispatchAsync(request, accepted.Position).ConfigureAwait(false);
-                _choice = _options.FollowUpChoice;
+                _choice = options.FollowUpChoice;
             }
 
             return Fail(
                 ToolRunFailureCode.ModelTurnLimitReached,
-                ToolRunFailureMessages.ModelTurnLimit(_options.MaxModelTurns, lastPosition),
+                ToolRunFailureMessages.ModelTurnLimit(options.MaxModelTurns, lastPosition),
                 lastPosition).Result;
         }
         catch (RunStopped stopped)
@@ -98,20 +77,20 @@ internal sealed class ManagedToolRun
             await ObserveAsync(new ToolRunEvent.AttemptRejected(
                 position,
                 rejected.Error)).ConfigureAwait(false);
-            if (attemptIndex + 1 >= _options.MaxAttemptsPerTurn)
+            if (attemptIndex + 1 >= options.MaxAttemptsPerTurn)
             {
                 throw Fail(
                     ToolRunFailureCode.InvalidModelOutput,
                     ToolRunFailureMessages.InvalidModelOutput(
                         position,
-                        _options.MaxAttemptsPerTurn,
+                        options.MaxAttemptsPerTurn,
                         rejected.Error),
                     position,
                     envelopeError: rejected.Error);
             }
 
-            turn = _plan.CreateRepairTurn(
-                _systemPrompt,
+            turn = plan.CreateRepairTurn(
+                systemPrompt,
                 _history,
                 _choice,
                 rejected.Error,
@@ -128,7 +107,7 @@ internal sealed class ManagedToolRun
 
         var reader = turn.CreateStreamReader();
         using var inferenceCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-            _cancellationToken);
+            cancellationToken);
         IAsyncEnumerator<string>? enumerator = null;
         Exception? readingException = null;
         Exception? closingException = null;
@@ -137,7 +116,7 @@ internal sealed class ManagedToolRun
 
         try
         {
-            var stream = _executor.InferAsync(turn, inferenceCancellation.Token)
+            var stream = executor.InferAsync(turn, inferenceCancellation.Token)
                 ?? throw new InvalidOperationException(
                     "ILlamaSharpToolExecutor.InferAsync returned null. Return an IAsyncEnumerable "
                     + "that yields only newly generated response fragments, even when it yields no "
@@ -278,10 +257,10 @@ internal sealed class ManagedToolRun
             string? result;
             try
             {
-                result = await _dispatch(call, _cancellationToken).ConfigureAwait(false);
-                _cancellationToken.ThrowIfCancellationRequested();
+                result = await dispatch(call, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
@@ -303,7 +282,7 @@ internal sealed class ManagedToolRun
                     position);
             }
 
-            var resultLimit = _plan.Options.Limits.MaxToolResultCharacters;
+            var resultLimit = plan.Options.Limits.MaxToolResultCharacters;
             if (result.Length > resultLimit)
             {
                 throw Fail(
@@ -328,16 +307,16 @@ internal sealed class ManagedToolRun
 
     private async ValueTask ObserveAsync(ToolRunEvent update)
     {
-        _cancellationToken.ThrowIfCancellationRequested();
-        if (_options.Observer is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (options.Observer is null)
             return;
 
         try
         {
-            await _options.Observer(update, _cancellationToken).ConfigureAwait(false);
-            _cancellationToken.ThrowIfCancellationRequested();
+            await options.Observer(update, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
-        catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
@@ -356,15 +335,15 @@ internal sealed class ManagedToolRun
     // Cancelled by the caller: that is the answer, with what a callback threw instead kept inside.
     private void ThrowIfCancelled(Exception? cause)
     {
-        if (!_cancellationToken.IsCancellationRequested)
+        if (!cancellationToken.IsCancellationRequested)
             return;
         if (cause is null or OperationCanceledException)
-            _cancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
 
         throw new OperationCanceledException(
             "The run was cancelled, and what it had called then threw the inner exception.",
             cause,
-            _cancellationToken);
+            cancellationToken);
     }
 
     private ToolRunResult.Completed Complete(ToolEnvelopeOutcome.Final outcome)
@@ -458,7 +437,7 @@ internal sealed class ManagedToolRun
                       + $"reading it threw {unreadable.GetType().Name}.";
         }
 
-        var detail = _plan.CreateDiagnosticPreview(
+        var detail = plan.CreateDiagnosticPreview(
             string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
         return $"{exception.GetType().Name}: {detail}";
     }
