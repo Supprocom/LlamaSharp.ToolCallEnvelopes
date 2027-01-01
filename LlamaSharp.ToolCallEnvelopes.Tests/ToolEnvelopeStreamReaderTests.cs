@@ -95,6 +95,18 @@ public sealed class ToolEnvelopeStreamReaderTests
         reader.Complete().Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
     }
 
+    [TestCase("{\"tool _calls\":[{\"name\":\"get_weather\",\"arguments\":{}}]}")]
+    [TestCase("{\"tool_calls\":[{\"na me\":\"get_weather\",\"arguments\":{}}]}")]
+    [TestCase("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments \":{}}]}")]
+    public void ASpaceInsideAPropertyName_ShowsNoArgumentsAndIsRefused(string raw)
+    {
+        var reader = TestCatalog.Turn(ToolChoice.Required).CreateStreamReader();
+
+        reader.Feed(raw).Should().BeEmpty();
+        reader.TryComplete(out _, out var error).Should().BeFalse();
+        error!.Code.Should().Be(ToolEnvelopeErrorCode.UnknownProperty);
+    }
+
     [Test]
     public void RefusalStreaming_IsProvisionalAndDecoded()
     {
