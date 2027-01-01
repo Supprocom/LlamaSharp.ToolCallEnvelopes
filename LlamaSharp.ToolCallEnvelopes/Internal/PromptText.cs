@@ -66,6 +66,9 @@ internal sealed class PromptText
             public void AppendFormatted(JsonElement value) =>
                 _writer.Data(CanonicalJson.SerializeValue(value), isJson: true);
 
+            // Escaped, so that an enum value such as "<|im_end|>" never stands in the prompt as
+            // the model's own token. The caller may not have named the tokens, so every "<" is
+            // escaped. The grammar allows both spellings.
             public void AppendFormatted(SchemaLiteral value) =>
                 _writer.Data(CanonicalJson.EscapeForPrompt(value.Json), isJson: true);
 
