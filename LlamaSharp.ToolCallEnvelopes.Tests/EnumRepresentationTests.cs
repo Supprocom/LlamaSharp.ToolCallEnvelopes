@@ -55,31 +55,18 @@ public sealed class EnumRepresentationTests
         var turn = Turn("number", constraint);
 
         turn.Grammar.Should().Contain(Long, keyword);
-        turn.TryParse(Request(Long), out _, out _).Should().BeTrue();
-        turn.TryParse(Request("1"), out _, out _).Should().BeFalse();
+        turn.AcceptsValue(Long).Should().BeTrue();
+        turn.AcceptsValue("1").Should().BeFalse();
     }
 
-    public static IEnumerable<TestCaseData> RoundTrips
-    {
-        get
-        {
-            foreach (var keyword in new[] { "const", "enum" })
-            {
-                yield return RoundTrip(keyword, "tiny_exponent", "1e-999999999");
-                yield return RoundTrip(
-                    keyword,
-                    "long_fraction",
-                    "0.12345678901234567890123456789012345");
-                yield return RoundTrip(
-                    keyword,
-                    "long_mixed_number",
-                    "-12345.678901234567890123456789012345");
-            }
-        }
-    }
-
-    [TestCaseSource(nameof(RoundTrips))]
-    public void Literal_AcceptsTheDeclaredTextAndTheGrammarText(string keyword, string declared)
+    [Test]
+    public void Literal_AcceptsTheDeclaredTextAndTheGrammarText(
+        [Values("const", "enum")] string keyword,
+        [Values(
+            "1e-999999999",
+            "0.12345678901234567890123456789012345",
+            "-12345.678901234567890123456789012345")]
+        string declared)
     {
         var turn = Turn("number", Literal(keyword, declared));
         var generated = System.Text.RegularExpressions.Regex.Match(
@@ -87,8 +74,8 @@ public sealed class EnumRepresentationTests
             "t0-schema-1 ::= \"([^\"]*)\"").Groups[1].Value;
 
         generated.Should().NotBeEmpty();
-        turn.TryParse(Request(declared), out _, out _).Should().BeTrue("declared " + declared);
-        turn.TryParse(Request(generated), out _, out _).Should().BeTrue("generated " + generated);
+        turn.AcceptsValue(declared).Should().BeTrue("declared " + declared);
+        turn.AcceptsValue(generated).Should().BeTrue("generated " + generated);
     }
 
     // decimal cannot hold a 40-digit integer, so the number range rule refuses the schema.
@@ -120,31 +107,20 @@ public sealed class EnumRepresentationTests
     private static string Literal(string keyword, string value) =>
         keyword == "enum" ? $"\"enum\":[{value}]" : $"\"const\":{value}";
 
-    private static TestCaseData RoundTrip(string keyword, string name, string declared) =>
-        new TestCaseData(keyword, declared).SetName($"{{m}}_{keyword}_{name}");
-
     private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(
         string type,
         string constraint,
-        ToolEnvelopeLimits limits)
-    {
-        Action compile = () => Turn(type, constraint, limits);
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
+        ToolEnvelopeLimits limits) =>
+        TestCatalog.DiagnosticsFor(TestCatalog.Closed(Property(type, constraint)), limits);
 
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
+    private static string Property(string type, string constraint) =>
+        $"\"v\":{{\"type\":\"{type}\",{constraint}}}";
 
     private static ToolEnvelopeTurn Turn(
         string type,
         string constraint,
-        ToolEnvelopeLimits? limits = null)
-    {
-        var schema =
-            $"{{\"type\":\"object\",\"properties\":{{\"v\":{{\"type\":\"{type}\","
-            + $"{constraint}}}}},\"additionalProperties\":false}}";
-        return TestCatalog.Turn(
-            tools: [ToolDefinition.Parse("t", "Test.", schema)],
+        ToolEnvelopeLimits? limits = null) =>
+        TestCatalog.Turn(
+            tools: [TestCatalog.Tool(TestCatalog.Closed(Property(type, constraint)))],
             limits: limits);
-    }
 }

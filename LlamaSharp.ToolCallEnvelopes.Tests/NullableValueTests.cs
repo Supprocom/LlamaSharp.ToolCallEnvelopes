@@ -9,22 +9,19 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class NullableValueTests
 {
-    public static IEnumerable<TestCaseData> Kinds
-    {
-        get
-        {
-            yield return Kind("string", "", "\"a\"");
-            yield return Kind("integer", ",\"minimum\":1", "3");
-            yield return Kind("number", "", "1.5");
-            yield return Kind("boolean", "", "true");
-            yield return Kind(
-                "object",
-                ",\"properties\":{\"x\":{\"type\":\"integer\"}},\"required\":[\"x\"],"
-                + "\"additionalProperties\":false",
-                "{\"x\":1}");
-            yield return Kind("array", ",\"items\":{\"type\":\"string\"}", "[\"a\"]");
-        }
-    }
+    public static IEnumerable<TestCaseData> Kinds =>
+    [
+        new("string", "", "\"a\""),
+        new("integer", ",\"minimum\":1", "3"),
+        new("number", "", "1.5"),
+        new("boolean", "", "true"),
+        new(
+            "object",
+            ",\"properties\":{\"x\":{\"type\":\"integer\"}},\"required\":[\"x\"],"
+            + "\"additionalProperties\":false",
+            "{\"x\":1}"),
+        new("array", ",\"items\":{\"type\":\"string\"}", "[\"a\"]"),
+    ];
 
     [TestCaseSource(nameof(Kinds))]
     public void ATypeListWithNull_AcceptsNullAndAValue(string type, string keywords, string value)
@@ -61,8 +58,8 @@ public sealed class NullableValueTests
         var keywords = comma < 0 ? string.Empty : type[comma..];
         var turn = Turn($"{{\"type\":[{name},\"null\"]{keywords}}}");
 
-        turn.TryParse(Request(value), out _, out var error).Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        turn.ErrorFor(TestCatalog.ValueRequest(value))
+            .Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
     [TestCase("string", "\"C\"", "\"K\"", "\"C\",\"F\"")]
@@ -149,17 +146,11 @@ public sealed class NullableValueTests
     [Test]
     public void AReferencedDefinition_MayAllowNull()
     {
-        var turn = TestCatalog.Turn(
-            ToolChoice.Required,
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "t",
-                    "Test.",
-                    "{\"type\":\"object\",\"$defs\":{\"d\":{\"type\":[\"integer\",\"null\"]}},"
-                    + "\"properties\":{\"v\":{\"$ref\":\"#/$defs/d\"}},\"required\":[\"v\"],"
-                    + "\"additionalProperties\":false}"),
-            ]);
+        var tool = TestCatalog.Tool(
+            "{\"type\":\"object\",\"$defs\":{\"d\":{\"type\":[\"integer\",\"null\"]}},"
+            + "\"properties\":{\"v\":{\"$ref\":\"#/$defs/d\"}},\"required\":[\"v\"],"
+            + "\"additionalProperties\":false}");
+        var turn = TestCatalog.Turn(ToolChoice.Required, tools: [tool]);
 
         AssertAccepted(turn, "null");
         AssertAccepted(turn, "4");
@@ -180,7 +171,7 @@ public sealed class NullableValueTests
     [Test]
     public void ASavedCallWithNull_EntersTheHistory()
     {
-        var plan = TestCatalog.Plan(tools: [Tool("{\"type\":[\"integer\",\"null\"]}")]);
+        var plan = TestCatalog.Plan(tools: [TestCatalog.ValueTool("{\"type\":[\"integer\",\"null\"]}")]);
         var call = plan.CreateCall(0, "t", TestCatalog.Json("{\"v\":null}"));
 
         var turn = plan.CreateTurn(
@@ -211,13 +202,8 @@ public sealed class NullableValueTests
     [Test]
     public void ArgumentsThatMayBeNull_AreRefusedAndTheMessageNamesTheSetting()
     {
-        Action compile = () => ToolEnvelopePlan.Compile(
-        [
-            ToolDefinition.Parse(
-                "t",
-                "Test.",
-                "{\"type\":[\"object\",\"null\"],\"properties\":{},\"additionalProperties\":false}"),
-        ]);
+        Action compile = () => ToolEnvelopePlan.Compile([TestCatalog.Tool(
+            "{\"type\":[\"object\",\"null\"],\"properties\":{},\"additionalProperties\":false}")]);
 
         var diagnostic = compile.Should().Throw<ToolEnvelopePlanException>()
             .Which.Diagnostics.Should().ContainSingle().Which;
@@ -309,15 +295,8 @@ public sealed class NullableValueTests
     [Test]
     public void AMissingValueAndANullValue_AreReadDifferently()
     {
-        var plan = TestCatalog.Plan(
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "t",
-                    "Test.",
-                    "{\"type\":\"object\",\"properties\":{\"Days\":{\"type\":[\"integer\",\"null\"]}},"
-                    + "\"additionalProperties\":false}"),
-            ]);
+        var schema = TestCatalog.Closed("\"Days\":{\"type\":[\"integer\",\"null\"]}");
+        var plan = TestCatalog.Plan(tools: [TestCatalog.Tool(schema)]);
 
         plan.CreateCall(0, "t", TestCatalog.Json("{}"))
             .Arguments.Deserialize<Optional>()!.Days.Should().Be(3);
@@ -325,39 +304,25 @@ public sealed class NullableValueTests
             .Arguments.Deserialize<Optional>()!.Days.Should().BeNull();
     }
 
-    private static TestCaseData Kind(string type, string keywords, string value) =>
-        new TestCaseData(type, keywords, value).SetName($"{{m}}_{type}");
+    private static ToolEnvelopeTurn Turn(string value) => TestCatalog.ValueTurn(value);
 
-    private static ToolDefinition Tool(string value) => ToolDefinition.Parse(
-        "t",
-        "Test.",
-        "{\"type\":\"object\",\"properties\":{\"v\":" + value + "},\"required\":[\"v\"],"
-        + "\"additionalProperties\":false}");
-
-    private static ToolEnvelopeTurn Turn(string value) =>
-        TestCatalog.Turn(ToolChoice.Required, tools: [Tool(value)]);
-
-    private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(string value)
-    {
-        Action compile = () => Turn(value);
-
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
-
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
+    private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(string value) =>
+        TestCatalog.DiagnosticsFor(TestCatalog.Closed($"\"v\":{value}", ",\"required\":[\"v\"]"));
 
     private static void AssertAccepted(ToolEnvelopeTurn turn, string value)
     {
-        turn.TryParse(Request(value), out _, out var error).Should().BeTrue(value + error?.Message);
-        GrammarMatcher.Matches(turn.Grammar, "root", Request(value)).Should().BeTrue(value);
+        var request = TestCatalog.ValueRequest(value);
+
+        turn.TryParse(request, out _, out var error).Should().BeTrue(value + error?.Message);
+        GrammarMatcher.Matches(turn.Grammar, "root", request).Should().BeTrue(value);
     }
 
     private static void AssertRefused(ToolEnvelopeTurn turn, string value)
     {
-        turn.TryParse(Request(value), out _, out var error).Should().BeFalse(value);
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
-        GrammarMatcher.Matches(turn.Grammar, "root", Request(value)).Should().BeFalse(value);
+        var request = TestCatalog.ValueRequest(value);
+
+        turn.ErrorFor(request).Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        GrammarMatcher.Matches(turn.Grammar, "root", request).Should().BeFalse(value);
     }
 
     private enum Unit

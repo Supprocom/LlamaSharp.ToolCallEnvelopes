@@ -17,8 +17,7 @@ public sealed class PromptLiteralTests
         literal.Should().NotContainAny("<", "\u2028", "\u2029", "\u0085", "\u007F");
         using var document = JsonDocument.Parse(literal);
         document.RootElement.GetString().Should().Be(value);
-        turn.TryParse(TestCatalog.ToolRequest("separate", $"{{\"v\":\"{value}\"}}"), out _, out _)
-            .Should().BeTrue();
+        turn.AcceptsValue($"\"{value}\"").Should().BeTrue();
     }
 
     [Test]

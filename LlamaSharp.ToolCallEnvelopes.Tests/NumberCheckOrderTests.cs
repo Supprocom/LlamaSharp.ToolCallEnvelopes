@@ -11,16 +11,13 @@ public sealed class NumberCheckOrderTests
         string type,
         string constraint)
     {
-        var schema =
-            $"{{\"type\":\"object\",\"properties\":{{\"v\":{{\"type\":\"{type}\","
-            + $"{constraint}}}}},\"additionalProperties\":false}}";
+        var property = $"{{\"type\":\"{type}\",{constraint}}}";
         var turn = TestCatalog.Turn(
-            tools: [ToolDefinition.Parse("t", "Test.", schema)],
+            tools: [TestCatalog.ValueTool(property, required: false)],
             limits: ToolEnvelopeLimits.Constrained with { MaxGeneratedNumberCharacters = 4 });
 
-        turn.TryParse(TestCatalog.ToolRequest("t", "{\"v\":12345}"), out _, out var error)
-            .Should().BeFalse();
+        var error = turn.ErrorFor(TestCatalog.ValueRequest("12345"));
 
-        error!.Message.Should().Contain("The number must fit within 4 characters");
+        error.Message.Should().Contain("The number must fit within 4 characters");
     }
 }

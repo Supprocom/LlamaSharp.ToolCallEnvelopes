@@ -58,19 +58,18 @@ public sealed class OptionalObjectGrammarTests
     private static bool Accepts(string grammar, int[] sequence)
     {
         var arguments = "{" + string.Join(",", sequence.Select(index => $"\"p{index}\":null")) + "}";
-        return GrammarMatcher.Matches(grammar, "root", $"{{\"tool_calls\":[{{\"name\":\"t\",\"arguments\":{arguments}}}]}}");
+        return GrammarMatcher.Matches(grammar, "root", TestCatalog.ToolRequest("t", arguments));
     }
 
     private static ToolEnvelopeTurn Turn(int count)
     {
         var properties = string.Join(",", Enumerable.Range(0, count).Select(index => $"\"p{index}\":{{\"type\":\"null\"}}"));
-        var schema = $"{{\"type\":\"object\",\"properties\":{{{properties}}},\"additionalProperties\":false}}";
         var limits = ToolEnvelopeLimits.Constrained with
         {
             MaxPropertiesPerObject = count,
             MaxSchemaRules = count + 1,
             MaxCatalogPromptCharacters = 100_000,
         };
-        return TestCatalog.Turn(ToolChoice.Required, limits: limits, tools: [ToolDefinition.Parse("t", "d", schema)]);
+        return TestCatalog.Turn(ToolChoice.Required, limits: limits, tools: [TestCatalog.Tool(TestCatalog.Closed(properties))]);
     }
 }

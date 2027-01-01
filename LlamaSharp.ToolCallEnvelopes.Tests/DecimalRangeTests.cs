@@ -17,7 +17,7 @@ public sealed class DecimalRangeTests
     {
         var turn = Turn(string.Empty);
 
-        turn.TryParse(Request(value), out _, out var error).Should().Be(accepted);
+        turn.TryParse(TestCatalog.ValueRequest(value), out _, out var error).Should().Be(accepted);
 
         if (!accepted)
             error!.Message.Should().Contain("and the .NET decimal range");
@@ -32,8 +32,7 @@ public sealed class DecimalRangeTests
     [TestCase("const", "1e-999999999")]
     public void Schema_AcceptsALimitOfTheDecimalRange(string keyword, string value)
     {
-        Turn(Constraint(keyword, value))
-            .TryParse(Request(value), out _, out _).Should().BeTrue();
+        Turn(Constraint(keyword, value)).AcceptsValue(value).Should().BeTrue();
     }
 
     [TestCase("minimum", AboveMaximum, "minimum must be a finite number")]
@@ -57,14 +56,6 @@ public sealed class DecimalRangeTests
     private static string Constraint(string keyword, string value) =>
         keyword == "enum" ? $",\"enum\":[{value}]" : $",\"{keyword}\":{value}";
 
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
-
-    private static ToolEnvelopeTurn Turn(string constraint)
-    {
-        var schema =
-            "{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"number\""
-            + constraint + "}},\"additionalProperties\":false}";
-        return TestCatalog.Turn(tools: [ToolDefinition.Parse("t", "Test.", schema)]);
-    }
+    private static ToolEnvelopeTurn Turn(string constraint) => TestCatalog.Turn(
+        tools: [TestCatalog.ValueTool($"{{\"type\":\"number\"{constraint}}}", required: false)]);
 }

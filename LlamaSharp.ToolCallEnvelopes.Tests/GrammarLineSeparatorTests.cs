@@ -14,8 +14,7 @@ public sealed class GrammarLineSeparatorTests
         turn.Grammar.Should().Contain($"\"{separator}\"");
         turn.Grammar.Should().EndWith("\n");
         turn.Grammar[..^1].Split('\n').Should().OnlyContain(line => line.Contains(" ::= "));
-        turn.TryParse(TestCatalog.ToolRequest("separate", $"{{\"v\":\"{value}\"}}"), out _, out _)
-            .Should().BeTrue();
+        turn.AcceptsValue($"\"{value}\"").Should().BeTrue();
     }
 
     internal static ToolEnvelopeTurn Turn(string keyword, string value)
@@ -23,10 +22,6 @@ public sealed class GrammarLineSeparatorTests
         var constraint = keyword == "enum"
             ? $"\"enum\":[\"{value}\"]"
             : $"\"const\":\"{value}\"";
-        var schema = "{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\","
-                     + constraint + "}},\"required\":[\"v\"],\"additionalProperties\":false}";
-        return TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("separate", "Checks separators.", schema)]);
+        return TestCatalog.ValueTurn($"{{\"type\":\"string\",{constraint}}}");
     }
 }

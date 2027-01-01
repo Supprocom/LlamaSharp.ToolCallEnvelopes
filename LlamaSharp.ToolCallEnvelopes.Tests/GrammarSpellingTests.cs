@@ -105,14 +105,7 @@ public sealed class GrammarSpellingTests
     private static ToolEnvelopeTurn Turn(string property) =>
         TestCatalog.Turn(
             ToolChoice.Required,
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "t",
-                    "Test.",
-                    "{\"type\":\"object\",\"properties\":{" + property
-                    + "},\"additionalProperties\":false}"),
-            ]);
+            tools: [TestCatalog.Tool(TestCatalog.Closed(property))]);
 
     private static void AssertWritten(ToolEnvelopeTurn turn, string arguments)
     {
