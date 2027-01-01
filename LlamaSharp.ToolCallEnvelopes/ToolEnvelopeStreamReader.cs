@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Text;
 using LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -10,27 +9,18 @@ namespace LlamaSharp.ToolCallEnvelopes;
 /// </summary>
 public sealed class ToolEnvelopeStreamReader
 {
-    private const string TextName = "text";
-    private const string ToolCallsName = "tool_calls";
-    private const string RefusalName = "refusal";
-
-    private static readonly int LongestRootName =
-        new[] { TextName, ToolCallsName, RefusalName }.Max(name => name.Length);
-
     private readonly ToolEnvelopeTurn _turn;
     private readonly StringBuilder _raw = new();
-    private ProjectionKind _projection;
-    private int _stringIndex;
-    private bool _stringEscaped;
-    private int _unicodeDigits;
-    private int _unicodeValue;
-    private char? _pendingHighSurrogate;
-    private CanonicalToolProjection? _toolProjection;
+    private readonly StreamProjection _projection;
     private ReaderState _state;
     private ToolEnvelopeError? _terminalError;
     private bool _completionInvoked;
 
-    internal ToolEnvelopeStreamReader(ToolEnvelopeTurn turn) => _turn = turn;
+    internal ToolEnvelopeStreamReader(ToolEnvelopeTurn turn)
+    {
+        _turn = turn;
+        _projection = new StreamProjection(RejectMalformedString);
+    }
 
     internal string RawOutput => _raw.ToString();
 
@@ -45,46 +35,23 @@ public sealed class ToolEnvelopeStreamReader
             "A model stream fragment cannot be null. Yield non-null newly generated text; an empty "
             + "string is accepted when the adapter cannot avoid an empty fragment.");
         EnsureOpen();
-        if (_raw.Length + fragment.Length > _turn.Plan.Options.Limits.MaxEnvelopeCharacters)
+        var limits = _turn.Plan.Options.Limits;
+        if (_raw.Length + fragment.Length > limits.MaxEnvelopeCharacters)
         {
             // The preview never shows more of the fragment than its own maximum.
-            var shown = Math.Min(
-                fragment.Length,
-                _turn.Plan.Options.Limits.MaxDiagnosticPreviewCharacters);
+            var shown = Math.Min(fragment.Length, limits.MaxDiagnosticPreviewCharacters);
             throw Reject(_turn.Plan.Error(
                 ToolEnvelopeErrorCode.OutputTooLarge,
-                $"Expected at most {_turn.Plan.Options.Limits.MaxEnvelopeCharacters} accumulated "
+                $"Expected at most {limits.MaxEnvelopeCharacters} accumulated "
                 + $"response characters, but this fragment would raise the total from {_raw.Length} "
                 + $"to {_raw.Length + fragment.Length}.",
                 string.Empty,
                 _raw.ToString() + fragment[..shown]));
         }
 
+        // The whole fragment goes in first, because an error's preview shows it.
         _raw.Append(fragment);
-        // Detection reads the whole buffer, and whitespace alone decides nothing: the next other
-        // character has all of it read again.
-        if (_projection == ProjectionKind.Unknown && fragment.AsSpan().ContainsAnyExcept(" \t\r\n"))
-        {
-            var detection = DetectProjection(_raw);
-            _projection = detection.Kind;
-            _stringIndex = detection.ValueStart;
-            if (_projection == ProjectionKind.ToolCalls)
-            {
-                _toolProjection = new CanonicalToolProjection();
-                return _toolProjection.Feed(_raw.ToString());
-            }
-        }
-        else if (_toolProjection is not null)
-        {
-            return _toolProjection.Feed(fragment);
-        }
-
-        return _projection switch
-        {
-            ProjectionKind.Text => FeedString(isRefusal: false),
-            ProjectionKind.Refusal => FeedString(isRefusal: true),
-            _ => Array.Empty<ToolEnvelopeStreamUpdate>(),
-        };
+        return _projection.Feed(fragment);
     }
 
     /// <summary>Completes, parses, and validates the accumulated model response.</summary>
@@ -126,132 +93,11 @@ public sealed class ToolEnvelopeStreamReader
         return false;
     }
 
-    private IReadOnlyList<ToolEnvelopeStreamUpdate> FeedString(bool isRefusal)
-    {
-        var decoded = new StringBuilder();
-        while (_stringIndex < _raw.Length)
-        {
-            var character = _raw[_stringIndex++];
-            if (_unicodeDigits > 0)
-            {
-                if (!char.IsAsciiHexDigit(character))
-                {
-                    throw RejectMalformedString(
-                        "A Unicode escape contains a non-hexadecimal character.");
-                }
-
-                _unicodeValue = (_unicodeValue << 4) | Uri.FromHex(character);
-                _unicodeDigits--;
-                if (_unicodeDigits == 0)
-                    AppendUnicode(decoded, (char)_unicodeValue);
-                continue;
-            }
-
-            if (_stringEscaped)
-            {
-                _stringEscaped = false;
-                switch (character)
-                {
-                    case '"': AppendUnicode(decoded, '"'); break;
-                    case '\\': AppendUnicode(decoded, '\\'); break;
-                    case '/': AppendUnicode(decoded, '/'); break;
-                    case 'b': AppendUnicode(decoded, '\b'); break;
-                    case 'f': AppendUnicode(decoded, '\f'); break;
-                    case 'n': AppendUnicode(decoded, '\n'); break;
-                    case 'r': AppendUnicode(decoded, '\r'); break;
-                    case 't': AppendUnicode(decoded, '\t'); break;
-                    case 'u':
-                        _unicodeDigits = JsonStringUnicode.UnicodeEscapeDigits;
-                        _unicodeValue = 0;
-                        break;
-                    default:
-                        throw RejectMalformedString($"Unknown JSON escape '\\{character}'.");
-                }
-
-                continue;
-            }
-
-            if (character == '\\')
-            {
-                _stringEscaped = true;
-                continue;
-            }
-
-            if (character == '"')
-            {
-                if (_pendingHighSurrogate is not null)
-                {
-                    throw RejectMalformedString(
-                        "A Unicode high surrogate is missing its low surrogate.");
-                }
-
-                _projection = ProjectionKind.Finished;
-                break;
-            }
-
-            if (JsonStringUnicode.IsControlCharacter(character))
-            {
-                throw RejectMalformedString(
-                    "A JSON string contains an unescaped control character.");
-            }
-
-            AppendUnicode(decoded, character);
-        }
-
-        if (decoded.Length == 0)
-            return Array.Empty<ToolEnvelopeStreamUpdate>();
-
-        return isRefusal
-            ? new ToolEnvelopeStreamUpdate[]
-            {
-                new ToolEnvelopeStreamUpdate.RefusalDelta(decoded.ToString()),
-            }
-            : new ToolEnvelopeStreamUpdate[]
-            {
-                new ToolEnvelopeStreamUpdate.AssistantTextDelta(decoded.ToString()),
-            };
-    }
-
-    private void AppendUnicode(StringBuilder output, char character)
-    {
-        if (char.IsHighSurrogate(character))
-        {
-            if (_pendingHighSurrogate is not null)
-            {
-                throw RejectMalformedString(
-                    "Two Unicode high surrogates occur without a low surrogate.");
-            }
-
-            _pendingHighSurrogate = character;
-            return;
-        }
-
-        if (char.IsLowSurrogate(character))
-        {
-            if (_pendingHighSurrogate is null)
-            {
-                throw RejectMalformedString(
-                    "A Unicode low surrogate occurs without a high surrogate.");
-            }
-
-            output.Append(_pendingHighSurrogate.Value).Append(character);
-            _pendingHighSurrogate = null;
-            return;
-        }
-
-        if (_pendingHighSurrogate is not null)
-        {
-            throw RejectMalformedString("A Unicode high surrogate is missing its low surrogate.");
-        }
-
-        output.Append(character);
-    }
-
-    private ToolEnvelopeException RejectMalformedString(string message) =>
+    private ToolEnvelopeException RejectMalformedString(string message, string pointer) =>
         Reject(_turn.Plan.Error(
             ToolEnvelopeErrorCode.MalformedJson,
             message,
-            _projection == ProjectionKind.Text ? "/text" : "/refusal",
+            pointer,
             _raw.ToString()));
 
     private ToolEnvelopeException Reject(ToolEnvelopeError error)
@@ -275,104 +121,10 @@ public sealed class ToolEnvelopeStreamReader
         }
     }
 
-    private static ProjectionDetection DetectProjection(StringBuilder raw)
-    {
-        var index = 0;
-        SkipWhitespace(raw, ref index);
-        if (index >= raw.Length)
-            return ProjectionDetection.Incomplete;
-        if (raw[index++] != '{')
-            return ProjectionDetection.Unsupported;
-        SkipWhitespace(raw, ref index);
-        if (!TryReadSimpleString(raw, ref index, out var property, out var complete) || !complete)
-            return complete ? ProjectionDetection.Unsupported : ProjectionDetection.Incomplete;
-        SkipWhitespace(raw, ref index);
-        if (index >= raw.Length)
-            return ProjectionDetection.Incomplete;
-        if (raw[index++] != ':')
-            return ProjectionDetection.Unsupported;
-        SkipWhitespace(raw, ref index);
-
-        if (property == ToolCallsName)
-            return new ProjectionDetection(ProjectionKind.ToolCalls, -1);
-        if (property is not (TextName or RefusalName))
-            return ProjectionDetection.Unsupported;
-        if (index >= raw.Length)
-            return ProjectionDetection.Incomplete;
-        if (raw[index] != '"')
-            return ProjectionDetection.Unsupported;
-
-        return new ProjectionDetection(
-            property == TextName ? ProjectionKind.Text : ProjectionKind.Refusal,
-            index + 1);
-    }
-
-    private static bool TryReadSimpleString(
-        StringBuilder raw,
-        ref int index,
-        out string value,
-        out bool complete)
-    {
-        value = string.Empty;
-        complete = false;
-        if (index >= raw.Length)
-            return false;
-        if (raw[index++] != '"')
-        {
-            complete = true;
-            return false;
-        }
-
-        var text = new StringBuilder();
-        while (index < raw.Length)
-        {
-            var character = raw[index++];
-            if (character == '"')
-            {
-                value = text.ToString();
-                complete = true;
-                return true;
-            }
-
-            text.Append(character);
-            // No longer name is one of the three, so the rest of it need not be read.
-            if (text.Length > LongestRootName)
-            {
-                complete = true;
-                return false;
-            }
-        }
-
-        return false;
-    }
-
-    private static void SkipWhitespace(StringBuilder raw, ref int index)
-    {
-        while (index < raw.Length && raw[index] is ' ' or '\t' or '\r' or '\n')
-            index++;
-    }
-
-    private enum ProjectionKind
-    {
-        Unknown,
-        Text,
-        Refusal,
-        ToolCalls,
-        Unsupported,
-        Finished,
-    }
-
     private enum ReaderState
     {
         Open,
         Completed,
         Rejected,
     }
-
-    private readonly record struct ProjectionDetection(ProjectionKind Kind, int ValueStart)
-    {
-        internal static ProjectionDetection Incomplete { get; } = new(ProjectionKind.Unknown, -1);
-        internal static ProjectionDetection Unsupported { get; } = new(ProjectionKind.Unsupported, -1);
-    }
-
 }
