@@ -23,7 +23,8 @@ your code has to expect it. A small model doesn't always write null when the
 user left a value out: it may invent one, or write the text "null". Ask the
 user when the value matters.
 
-The root may use the standard 2020-12 `$schema` declaration shown below. Other
+The root may declare the standard dialect with
+`"$schema": "https://json-schema.org/draft/2020-12/schema"`. Other
 dialects, nested dialect declarations, `$id`, and `$anchor` are rejected
 because the plan uses one dialect and one local JSON Pointer document for every
 compiled tool.
@@ -86,10 +87,13 @@ once in schema order, whitespace is compact, tool names are literal terminals,
 and every repetition is bounded. Inclusive numeric ranges and the aggregate
 envelope limit are checked by the completed parser because encoding arbitrary
 decimal intervals or a cross-field character sum in GBNF would make sampling
-larger and less predictable. A `text` or `refusal` of white space alone is
-refused by the completed parser as well. The completed parser remains property-order
-independent and enforces every admitted constraint before a call reaches
-application code.
+larger and less predictable. Apart from `enum` and `const` values, the grammar
+writes a number without an exponent and with at most half of
+`MaxGeneratedNumberCharacters` as decimals. A range that needs more decimals
+still compiles, but the model can't write a number in it. A `text` or `refusal`
+of white space alone is refused by the completed parser as well. The completed
+parser remains property-order independent and enforces every admitted constraint
+before a call reaches application code.
 
 When a schema omits a string or array maximum, the plan's resource maximum
 applies. When the schema declares a larger maximum, the tighter plan maximum
