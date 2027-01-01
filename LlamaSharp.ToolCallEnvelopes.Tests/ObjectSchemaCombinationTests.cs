@@ -7,39 +7,21 @@ public sealed class ObjectSchemaCombinationTests
 {
     private static readonly string[] PropertyNames = ["alpha", "beta", "gamma"];
 
-    public static IEnumerable<TestCaseData> EveryPropertyOrderAndRequiredSet
+    // The JSON schema and a valid JSON value of each property.
+    private static readonly Dictionary<string, (string Schema, string Value)> Properties = new()
     {
-        get
-        {
-            foreach (var declarationOrder in Permutations(PropertyNames))
-                foreach (var requiredMask in Enumerable.Range(0, 8))
-                {
-                    yield return new TestCaseData(string.Join(",", declarationOrder), requiredMask)
-                        .SetName(
-                            $"Object_order_{string.Join('_', declarationOrder)}_required_{requiredMask}");
-                }
-        }
-    }
+        ["alpha"] = ("{\"type\":\"string\"}", "\"ok\""),
+        ["beta"] = ("{\"type\":\"integer\"}", "2"),
+        ["gamma"] = ("{\"type\":\"boolean\"}", "true"),
+    };
 
-    public static IEnumerable<TestCaseData> EveryNestedRequirementAndReferenceShape
-    {
-        get
-        {
-            foreach (var outerRequired in new[] { false, true })
-                foreach (var innerRequired in new[] { false, true })
-                    foreach (var reference in new[] { false, true })
-                    {
-                        yield return new TestCaseData(outerRequired, innerRequired, reference)
-                            .SetName(
-                                $"Nested_outer_{outerRequired}_inner_{innerRequired}_ref_{reference}");
-                    }
-        }
-    }
+    public static IEnumerable<string> DeclarationOrders =>
+        Permutations(PropertyNames).Select(order => string.Join(",", order));
 
-    [TestCaseSource(nameof(EveryPropertyOrderAndRequiredSet))]
+    [Test]
     public void EveryPropertyOrderRequiredSetAndInstanceOrder_AgreesWithJsonSchema(
-        string declarationOrderText,
-        int requiredMask)
+        [ValueSource(nameof(DeclarationOrders))] string declarationOrderText,
+        [Range(0, 7)] int requiredMask)
     {
         var declarationOrder = declarationOrderText.Split(',');
         var schema = BuildFlatSchema(declarationOrder, requiredMask);
@@ -54,47 +36,31 @@ public sealed class ObjectSchemaCombinationTests
             foreach (var instanceOrder in Permutations(selected))
             {
                 var arguments = BuildInstance(instanceOrder);
-                SchemaAgreement.AssertValidatesLike(
-                    reference,
-                    turn,
-                    "object_matrix",
-                    arguments);
+                SchemaAgreement.AssertValidatesLike(reference, turn, "t", arguments);
             }
         }
 
-        SchemaAgreement.AssertValidatesLike(
-            reference,
-            turn,
-            "object_matrix",
-            "{\"extra\":true}");
-        SchemaAgreement.AssertValidatesLike(
-            reference,
-            turn,
-            "object_matrix",
-            "{\"alpha\":1,\"beta\":2,\"gamma\":true}");
-        SchemaAgreement.AssertValidatesLike(
-            reference,
-            turn,
-            "object_matrix",
-            "{\"alpha\":\"ok\",\"beta\":\"wrong\",\"gamma\":true}");
-        SchemaAgreement.AssertValidatesLike(
-            reference,
-            turn,
-            "object_matrix",
-            "{\"alpha\":\"ok\",\"beta\":2,\"gamma\":0}");
+        string[] invalid =
+        [
+            "{\"extra\":true}",
+            "{\"alpha\":1,\"beta\":2,\"gamma\":true}",
+            "{\"alpha\":\"ok\",\"beta\":\"wrong\",\"gamma\":true}",
+            "{\"alpha\":\"ok\",\"beta\":2,\"gamma\":0}",
+        ];
+        foreach (var arguments in invalid)
+            SchemaAgreement.AssertValidatesLike(reference, turn, "t", arguments);
 
         var duplicate = BuildDuplicateInstance(requiredMask);
-        turn.TryParse(TestCatalog.ToolRequest("object_matrix", duplicate), out _, out var error)
-            .Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
+        var error = turn.ErrorFor(TestCatalog.ToolRequest("t", duplicate));
+        error.Code.Should().Be(ToolEnvelopeErrorCode.DuplicateProperty);
         error.JsonPointer.Should().Be("/tool_calls/0/arguments/alpha");
     }
 
-    [TestCaseSource(nameof(EveryNestedRequirementAndReferenceShape))]
+    [Test]
     public void EveryNestedRequirementAndReferenceShape_AgreesWithJsonSchema(
-        bool outerRequired,
-        bool innerRequired,
-        bool reference)
+        [Values] bool outerRequired,
+        [Values] bool innerRequired,
+        [Values] bool reference)
     {
         var schema = BuildNestedSchema(outerRequired, innerRequired, reference);
         var jsonSchema = JsonSchema.FromText(schema);
@@ -110,13 +76,7 @@ public sealed class ObjectSchemaCombinationTests
         };
 
         foreach (var arguments in instances)
-        {
-            SchemaAgreement.AssertValidatesLike(
-                jsonSchema,
-                turn,
-                "object_matrix",
-                arguments);
-        }
+            SchemaAgreement.AssertValidatesLike(jsonSchema, turn, "t", arguments);
 
         if (reference)
             turn.Prompt[0].Content.Should().Contain("Reference-site container description.");
@@ -141,45 +101,20 @@ public sealed class ObjectSchemaCombinationTests
             .And.Contain("arg $[\"a.b\"][\"x/y~z[]\"]: string");
     }
 
-    [Test]
-    public void GeneratedObjectMatrices_CoverEveryDeclaredCombinationExactlyOnce()
-    {
-        var flat = EveryPropertyOrderAndRequiredSet.ToArray();
-        var nested = EveryNestedRequirementAndReferenceShape.ToArray();
-
-        flat.Should().HaveCount(48);
-        nested.Should().HaveCount(8);
-        flat.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-        nested.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-    }
-
     private static ToolEnvelopeTurn Turn(string schema) =>
-        TestCatalog.Turn(
-            ToolChoice.Required,
-            tools:
-            [
-                ToolDefinition.Parse(
-                    "object_matrix",
-                    "Exercises closed object combinations.",
-                    schema),
-            ]);
+        TestCatalog.Turn(ToolChoice.Required, tools: [TestCatalog.Tool(schema)]);
 
     private static string BuildFlatSchema(IReadOnlyList<string> declarationOrder, int requiredMask)
     {
-        var properties = declarationOrder.Select(name =>
-            $"{System.Text.Json.JsonSerializer.Serialize(name)}:{PropertySchema(name)}");
+        var properties = declarationOrder.Select(name => $"\"{name}\":{Properties[name].Schema}");
         var required = PropertyNames
             .Where((_, index) => (requiredMask & (1 << index)) != 0)
-            .Select(name => System.Text.Json.JsonSerializer.Serialize(name))
+            .Select(name => $"\"{name}\"")
             .ToArray();
         var requiredJson = required.Length == 0
             ? string.Empty
             : $",\"required\":[{string.Join(',', required)}]";
-        return "{\"type\":\"object\",\"properties\":{"
-               + string.Join(',', properties)
-               + "}"
-               + requiredJson
-               + ",\"additionalProperties\":false}";
+        return TestCatalog.Closed(string.Join(',', properties), requiredJson);
     }
 
     private static string BuildNestedSchema(
@@ -203,8 +138,7 @@ public sealed class ObjectSchemaCombinationTests
     }
 
     private static string BuildInstance(IEnumerable<string> order) =>
-        "{" + string.Join(',', order.Select(name =>
-            $"{System.Text.Json.JsonSerializer.Serialize(name)}:{PropertyValue(name)}")) + "}";
+        "{" + string.Join(',', order.Select(name => $"\"{name}\":{Properties[name].Value}")) + "}";
 
     private static string BuildDuplicateInstance(int requiredMask)
     {
@@ -215,22 +149,6 @@ public sealed class ObjectSchemaCombinationTests
             values.Add("\"gamma\":true");
         return "{" + string.Join(',', values) + "}";
     }
-
-    private static string PropertySchema(string name) => name switch
-    {
-        "alpha" => "{\"type\":\"string\"}",
-        "beta" => "{\"type\":\"integer\"}",
-        "gamma" => "{\"type\":\"boolean\"}",
-        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown matrix property."),
-    };
-
-    private static string PropertyValue(string name) => name switch
-    {
-        "alpha" => "\"ok\"",
-        "beta" => "2",
-        "gamma" => "true",
-        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown matrix property."),
-    };
 
     private static IEnumerable<T[]> Permutations<T>(IReadOnlyList<T> values)
     {
