@@ -63,10 +63,10 @@ rate limits, and side-effect policy.
 
 ## What does the grammar cache key identify?
 
-It identifies the catalog, plan limits, `MaxCallsPerTurn`, special tokens,
-refusal policy, and concrete tool choice. An adapter may use
-`turn.GrammarCacheKey` to cache its native LlamaSharp `Grammar` object. The
-package does not retain native objects.
+It identifies the grammar: the key changes when the grammar does, and turns with
+the same grammar have the same key. An adapter may use `turn.GrammarCacheKey` to
+cache its native LlamaSharp `Grammar` object. The package does not retain native
+objects.
 
 ## Why are stream updates provisional?
 

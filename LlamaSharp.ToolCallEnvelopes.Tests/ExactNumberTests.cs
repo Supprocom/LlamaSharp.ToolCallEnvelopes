@@ -80,9 +80,17 @@ public sealed class ExactNumberTests
             var second = Random(random);
             var (low, high) = first <= second ? (first, second) : (second, first);
             var integer = schema % 3 == 0;
-            var turn = Turn(
-                integer ? "integer" : "number",
-                $"\"minimum\":{Text(low)},\"maximum\":{Text(high)}");
+            var range = $"\"minimum\":{Text(low)},\"maximum\":{Text(high)}";
+            // The lowest whole number that isn't below low.
+            var whole = BigInteger.Divide(low, Unit) * Unit;
+            if (integer && (whole < low ? whole + Unit : whole) > high)
+            {
+                Action compile = () => Turn("integer", range);
+                compile.Should().Throw<ToolEnvelopePlanException>();
+                continue;
+            }
+
+            var turn = Turn(integer ? "integer" : "number", range);
 
             for (var sample = 0; sample < 20; sample++)
             {

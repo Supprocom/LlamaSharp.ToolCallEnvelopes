@@ -544,6 +544,19 @@ internal sealed class SchemaCompiler
                 $"Numeric minimum {minimumText} exceeds maximum {maximumText}.",
                 pointer);
         }
+        else if (enumeration.Count == 0 && constant is null
+                 && !CanGenerateNumber(kind, minimum, maximum))
+        {
+            _context.Add(
+                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
+                $"No {(kind == SchemaKind.Integer ? "integer" : "number")} with minimum "
+                + $"{minimumText ?? "none"} and maximum {maximumText ?? "none"} can be generated. "
+                + "The grammar writes no exponent, ToolEnvelopeLimits.MaxGeneratedNumberCharacters "
+                + $"is {Limits.MaxGeneratedNumberCharacters}, and at most half of the characters are "
+                + "decimals. Widen the range, raise that limit in ToolEnvelopePlanOptions.Limits, "
+                + "or list the values in an enum.",
+                pointer);
+        }
 
         var effectiveEnumeration = new List<JsonElement>();
         var exceededLimit = false;
@@ -629,6 +642,30 @@ internal sealed class SchemaCompiler
             EnumValues = effectiveEnumeration.AsReadOnly(),
             Constant = effectiveConstant,
         };
+    }
+
+    // Whether the grammar can write a number in the range, by rounding the bound nearest to zero
+    // away from it.
+    private bool CanGenerateNumber(SchemaKind kind, ExactNumber? minimum, ExactNumber? maximum)
+    {
+        var negative = maximum is { Sign: < 0 };
+        if ((negative ? maximum : minimum) is not { } nearest || (!negative && nearest.Sign <= 0))
+            return true;
+
+        nearest = nearest with { Negative = false };
+        var farthest = (negative ? minimum : maximum) is { } bound
+            ? bound with { Negative = false }
+            : (ExactNumber?)null;
+        var characters = Limits.MaxGeneratedNumberCharacters - (negative ? 1 : 0);
+        var (whole, fraction) = GrammarBuilder.DecimalDigits(characters);
+        return Fits(characters, 0) || (kind == SchemaKind.Number && Fits(whole, fraction));
+
+        bool Fits(int wholeDigits, int decimals)
+        {
+            var number = nearest.RoundUp(decimals);
+            return number.Digits.Length + number.Exponent <= wholeDigits
+                   && !IsOutside(number, null, farthest);
+        }
     }
 
     private static bool IsOutside(ExactNumber number, ExactNumber? minimum, ExactNumber? maximum) =>
