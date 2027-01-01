@@ -33,7 +33,7 @@ public sealed class SchemaLiteralContractTests
     [TestCase("const", "integer", "10000", "1E4")]
     [TestCase("const", "integer", "-10000", "-1E4")]
     [TestCase("const", "number", "0.0001", "1E-4")]
-    public void Compile_NormalizesEveryNumericLiteralToItsShortestExactJson(
+    public void Compile_WritesTheShortestExactNumberWhenItsDigitsDontFitTheLimit(
         string keyword,
         string type,
         string declared,
