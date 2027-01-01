@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using static LlamaSharp.ToolCallEnvelopes.ToolEnvelopePlanDiagnosticCode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -53,10 +54,9 @@ internal static class ToolEnvelopePlanCompiler
         if (catalogLength is null || catalogLength > limit)
         {
             var used = catalogLength is null ? $"more than {limit}" : $"{catalogLength}";
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.CatalogPromptTooLarge,
-                $"The semantic catalog uses {used} characters; the plan limit is {limit}.",
-                string.Empty));
+            diagnostics.Report(
+                CatalogPromptTooLarge,
+                $"The semantic catalog uses {used} characters; the plan limit is {limit}.");
             // Thrown here, so that the compiler sees a catalog below this point is complete.
             throw new ToolEnvelopePlanException(Array.AsReadOnly(diagnostics.ToArray()));
         }
@@ -88,11 +88,9 @@ internal static class ToolEnvelopePlanCompiler
     {
         if (tools.Count > options.Limits.MaxTools)
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.TooManyTools,
-                $"The catalog has {tools.Count} tools; the plan limit is "
-                + $"{options.Limits.MaxTools}.",
-                string.Empty));
+            diagnostics.Report(
+                TooManyTools, $"The catalog has {tools.Count} tools; the plan limit is "
+                + $"{options.Limits.MaxTools}.");
         }
 
         // UGG override: UGG7001
@@ -101,23 +99,18 @@ internal static class ToolEnvelopePlanCompiler
                      .GroupBy(tool => tool.Name, StringComparer.Ordinal)
                      .Where(group => group.Count() > 1))
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.DuplicateToolName,
-                $"Tool name '{duplicate.Key}' is repeated.",
-                string.Empty,
-                duplicate.Key));
+            diagnostics.Report(
+                DuplicateToolName, $"Tool name '{duplicate.Key}' is repeated.", duplicate.Key);
         }
 
         foreach (var tool in tools)
         {
             if (tool.Description.Length > options.Limits.MaxToolDescriptionCharacters)
             {
-                diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                    ToolEnvelopePlanDiagnosticCode.DescriptionTooLong,
+                diagnostics.Report(
+                    DescriptionTooLong,
                     $"The tool description has {tool.Description.Length} characters; the plan "
-                    + $"limit is {options.Limits.MaxToolDescriptionCharacters}.",
-                    string.Empty,
-                    tool.Name));
+                    + $"limit is {options.Limits.MaxToolDescriptionCharacters}.", tool.Name);
             }
         }
     }
@@ -133,12 +126,10 @@ internal static class ToolEnvelopePlanCompiler
             var schemaCharacters = tool.Parameters.GetRawText().Length;
             if (schemaCharacters > options.Limits.MaxToolSchemaCharacters)
             {
-                diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                    ToolEnvelopePlanDiagnosticCode.SchemaTooLarge,
+                diagnostics.Report(
+                    SchemaTooLarge,
                     $"The tool schema has {schemaCharacters} characters; the plan limit is "
-                    + $"{options.Limits.MaxToolSchemaCharacters}.",
-                    string.Empty,
-                    tool.Name));
+                    + $"{options.Limits.MaxToolSchemaCharacters}.", tool.Name);
                 continue;
             }
 
@@ -201,20 +192,17 @@ internal static class ToolEnvelopePlanCompiler
     {
         if (options.SpecialTokens is null || options.SpecialTokens.Any(token => token is null))
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+            diagnostics.Report(
+                InvalidLimit,
                 "ToolEnvelopePlanOptions.SpecialTokens cannot be null or hold null. Leave it "
-                + "empty or list the texts of the model's special tokens.",
-                string.Empty));
+                + "empty or list the texts of the model's special tokens.");
         }
 
         if (options.Limits is null)
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
-                "ToolEnvelopePlanOptions.Limits cannot be null. Use "
-                + "ToolEnvelopeLimits.Constrained or provide a complete limits object.",
-                string.Empty));
+            diagnostics.Report(
+                InvalidLimit, "ToolEnvelopePlanOptions.Limits cannot be null. Use "
+                + "ToolEnvelopeLimits.Constrained or provide a complete limits object.");
             return;
         }
 
@@ -222,43 +210,47 @@ internal static class ToolEnvelopePlanCompiler
         {
             if (value <= 0)
             {
-                diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                    ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+                diagnostics.Report(
+                    InvalidLimit,
                     $"ToolEnvelopeLimits.{name} must be greater than zero; the configured "
-                    + $"value is {value}.",
-                    string.Empty));
+                    + $"value is {value}.");
             }
         }
 
         var numberCharacters = options.Limits.MaxGeneratedNumberCharacters;
         if (numberCharacters > 0 && numberCharacters < GrammarBuilder.ShortestNegativeDecimal.Length)
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+            diagnostics.Report(
+                InvalidLimit,
                 "ToolEnvelopeLimits.MaxGeneratedNumberCharacters must be at least four so the "
-                + "grammar can represent the smallest bounded signed decimal form.",
-                string.Empty));
+                + "grammar can represent the smallest bounded signed decimal form.");
         }
 
         if (options.MaxCallsPerTurn <= 0)
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+            diagnostics.Report(
+                InvalidLimit,
                 $"ToolEnvelopePlanOptions.MaxCallsPerTurn must be greater than zero; the configured "
-                + $"value is {options.MaxCallsPerTurn}.",
-                string.Empty));
+                + $"value is {options.MaxCallsPerTurn}.");
         }
         else if (options.Limits.MaxGeneratedArrayItems > 0
                  && options.MaxCallsPerTurn > options.Limits.MaxGeneratedArrayItems)
         {
-            diagnostics.Add(new ToolEnvelopePlanDiagnostic(
-                ToolEnvelopePlanDiagnosticCode.InvalidLimit,
+            diagnostics.Report(
+                InvalidLimit,
                 $"ToolEnvelopePlanOptions.MaxCallsPerTurn is {options.MaxCallsPerTurn}, but it "
                 + "cannot exceed ToolEnvelopeLimits.MaxGeneratedArrayItems "
-                + $"({options.Limits.MaxGeneratedArrayItems}).",
-                string.Empty));
+                + $"({options.Limits.MaxGeneratedArrayItems}).");
         }
     }
+
+    // A problem of the plan or of a whole tool, so it names no schema field.
+    private static void Report(
+        this List<ToolEnvelopePlanDiagnostic> diagnostics,
+        ToolEnvelopePlanDiagnosticCode code,
+        string message,
+        string? toolName = null) =>
+        diagnostics.Add(new ToolEnvelopePlanDiagnostic(code, message, string.Empty, toolName));
 
     private static void ThrowIfInvalid(List<ToolEnvelopePlanDiagnostic> diagnostics)
     {
