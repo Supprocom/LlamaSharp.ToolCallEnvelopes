@@ -21,46 +21,27 @@ public sealed class InvalidUnicodeOutputTests
     {
         get
         {
+            const ToolEnvelopeErrorCode malformed = ToolEnvelopeErrorCode.MalformedJson;
+            const ToolEnvelopeErrorCode violation = ToolEnvelopeErrorCode.SchemaViolation;
             foreach (var unit in new[] { "d800", "dc00" })
             {
                 var escaped = "\\u" + unit;
                 var raw = ((char)Convert.ToInt32(unit, 16)).ToString();
                 foreach (var (kind, bad) in new[] { ("escaped", escaped), ("raw", raw) })
                 {
-                    yield return Case(
-                        $"{kind}_{unit}_tool_name",
+                    var isRaw = kind == "raw";
+                    yield return Case($"{kind}_{unit}_tool_name",
                         $$$"""{"tool_calls":[{"name":"{{{bad}}}","arguments":{}}]}""",
-                        ToolEnvelopeErrorCode.MalformedJson,
-                        kind == "raw" ? "" : "/tool_calls/0/name");
-                    yield return Case(
-                        $"{kind}_{unit}_root_name",
-                        $$"""{"{{bad}}":1}""",
-                        ToolEnvelopeErrorCode.MalformedJson,
-                        "");
-                    yield return Case(
-                        $"{kind}_{unit}_call_field_name",
-                        $$"""{"tool_calls":[{"{{bad}}":1}]}""",
-                        ToolEnvelopeErrorCode.MalformedJson,
-                        kind == "raw" ? "" : "/tool_calls/0");
-                    yield return Case(
-                        $"{kind}_{unit}_argument_name",
-                        Request($$"""{"{{bad}}":1}"""),
-                        kind == "raw"
-                            ? ToolEnvelopeErrorCode.MalformedJson
-                            : ToolEnvelopeErrorCode.SchemaViolation,
-                        kind == "raw" ? "" : "/tool_calls/0/arguments");
+                        malformed, isRaw ? "" : "/tool_calls/0/name");
+                    yield return Case($"{kind}_{unit}_root_name", $$"""{"{{bad}}":1}""", malformed, "");
+                    yield return Case($"{kind}_{unit}_call_field_name",
+                        $$"""{"tool_calls":[{"{{bad}}":1}]}""", malformed, isRaw ? "" : "/tool_calls/0");
+                    yield return Case($"{kind}_{unit}_argument_name", Request($$"""{"{{bad}}":1}"""),
+                        isRaw ? malformed : violation, isRaw ? "" : "/tool_calls/0/arguments");
                 }
 
-                yield return Case(
-                    $"raw_{unit}_between_tokens",
-                    "{" + raw + "\"text\":\"a\"}",
-                    ToolEnvelopeErrorCode.MalformedJson,
-                    "");
-                yield return Case(
-                    $"raw_{unit}_in_text",
-                    "{\"text\":\"a" + raw + "\"}",
-                    ToolEnvelopeErrorCode.MalformedJson,
-                    "");
+                yield return Case($"raw_{unit}_between_tokens", "{" + raw + "\"text\":\"a\"}", malformed, "");
+                yield return Case($"raw_{unit}_in_text", "{\"text\":\"a" + raw + "\"}", malformed, "");
             }
         }
     }
@@ -71,10 +52,9 @@ public sealed class InvalidUnicodeOutputTests
         ToolEnvelopeErrorCode code,
         string pointer)
     {
-        Turn().TryParse(output, out var outcome, out var error).Should().BeFalse();
+        var error = Turn().ErrorFor(output);
 
-        outcome.Should().BeNull();
-        error!.Code.Should().Be(code);
+        error.Code.Should().Be(code);
         error.JsonPointer.Should().Be(pointer);
         error.Message.Should().Contain("surrogate");
     }
@@ -89,21 +69,17 @@ public sealed class InvalidUnicodeOutputTests
         Stream(Turn(), output.Select(character => character.ToString())).Should().BeFalse();
     }
 
-    [TestCase("enum", "d800")]
-    [TestCase("enum", "dc00")]
-    [TestCase("const", "d800")]
-    [TestCase("const", "dc00")]
+    [Test]
     public void TryParse_RejectsInvalidArgumentStringBeforeComparingLiterals(
-        string keyword,
-        string unit)
+        [Values("enum", "const")] string keyword,
+        [Values("d800", "dc00")] string unit)
     {
         var literal = keyword == "enum" ? "\"enum\":[\"x\"]" : "\"const\":\"x\"";
         var turn = Turn(Schema.Replace("\"type\":\"string\"", "\"type\":\"string\"," + literal));
 
-        turn.TryParse(Request($$"""{"a":"\u{{unit}}"}"""), out _, out var error)
-            .Should().BeFalse();
+        var error = turn.ErrorFor(Request($$"""{"a":"\u{{unit}}"}"""));
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
         error.JsonPointer.Should().Be("/tool_calls/0/arguments/a");
         error.Message.Should().Contain("surrogate");
     }
@@ -123,22 +99,12 @@ public sealed class InvalidUnicodeOutputTests
         var executor = new QueueExecutor(
             """{"tool_calls":[{"name":"\ud800","arguments":{}}]}""",
             """{"text":"ok"}""");
-        var dispatches = 0;
+        var probe = new ManagedRunProbe(executor) { Plan = Plan() };
 
-        var result = await ToolEnvelopeRunner.RunAsync(
-            executor,
-            Plan(),
-            "Answer.",
-            [ToolMessage.User("Go.")],
-            (_, _) =>
-            {
-                dispatches++;
-                return ValueTask.FromResult(string.Empty);
-            });
+        await probe.CompleteAsync();
 
-        result.Should().BeOfType<ToolRunResult.Completed>();
         executor.CallCount.Should().Be(2);
-        dispatches.Should().Be(0);
+        probe.Dispatched.Should().BeEmpty();
     }
 
     [Test]
@@ -167,7 +133,7 @@ public sealed class InvalidUnicodeOutputTests
             "\"", "\\", ":", ",", "0", "-1.5e3", "null", " ", "a",
         ];
         var random = new Random(1234);
-        var turn = TestCatalog.Turn(allowRefusal: true, tools: [Tool(Schema)]);
+        var turn = TestCatalog.Turn(allowRefusal: true, tools: [TestCatalog.Tool(Schema)]);
         var accepted = 0;
         var rejected = 0;
 
@@ -218,17 +184,11 @@ public sealed class InvalidUnicodeOutputTests
 
     private static string Request(string arguments) => TestCatalog.ToolRequest("t", arguments);
 
-    private static ToolDefinition Tool(string schema) => ToolDefinition.Parse("t", "Test.", schema);
+    private static ToolEnvelopePlan Plan() =>
+        TestCatalog.Plan(tools: [TestCatalog.Tool(Schema)]);
 
-    private static ToolEnvelopePlan Plan(
-        string schema = Schema,
-        ToolEnvelopeLimits? limits = null) =>
-        TestCatalog.Plan(limits: limits, tools: [Tool(schema)]);
-
-    private static ToolEnvelopeTurn Turn(
-        string schema = Schema,
-        ToolEnvelopeLimits? limits = null) =>
-        TestCatalog.Turn(tools: [Tool(schema)], limits: limits);
+    private static ToolEnvelopeTurn Turn(string schema = Schema, ToolEnvelopeLimits? limits = null) =>
+        TestCatalog.Turn(tools: [TestCatalog.Tool(schema)], limits: limits);
 
     private static TestCaseData Case(
         string name,
