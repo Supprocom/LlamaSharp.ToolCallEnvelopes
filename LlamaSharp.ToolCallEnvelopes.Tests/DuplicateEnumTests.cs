@@ -37,13 +37,7 @@ public sealed class DuplicateEnumTests
 
     private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(
         string type,
-        string values)
-    {
-        var schema =
-            $"{{\"type\":\"object\",\"properties\":{{\"v\":{{\"type\":\"{type}\","
-            + $"\"enum\":[{values}]}}}},\"additionalProperties\":false}}";
-        var tool = ToolDefinition.Parse("t", "Test.", schema);
-        Action compile = () => TestCatalog.Plan(tools: [tool]);
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
+        string values) =>
+        TestCatalog.DiagnosticsFor(
+            TestCatalog.Closed($"\"v\":{{\"type\":\"{type}\",\"enum\":[{values}]}}"));
 }

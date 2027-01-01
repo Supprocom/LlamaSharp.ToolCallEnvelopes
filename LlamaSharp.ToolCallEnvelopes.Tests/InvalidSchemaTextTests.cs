@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using static LlamaSharp.ToolCallEnvelopes.Tests.TestCatalog;
+using static LlamaSharp.ToolCallEnvelopes.ToolEnvelopePlanDiagnosticCode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
@@ -8,62 +10,29 @@ public sealed class InvalidSchemaTextTests
 {
     private const string Bad = "\\ud800";
 
-    public static IEnumerable<TestCaseData> BadSchemas
-    {
-        get
-        {
-            yield return Case(
-                "root_name",
-                Closed("\"v\":{\"type\":\"string\"}", $",\"{Bad}\":1"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "");
-            yield return Case(
-                "property_name",
-                Closed($"\"{Bad}\":{{\"type\":\"string\"}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties");
-            yield return Case(
-                "escaped_name",
-                Closed($"\"a/b~c\":{{\"type\":\"string\",\"description\":\"{Bad}\"}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/a~1b~0c/description");
-            yield return Case(
-                "type_value",
-                Closed($"\"v\":{{\"type\":\"{Bad}\"}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/v/type");
-            yield return Case(
-                "description_value",
-                Closed($"\"v\":{{\"type\":\"string\",\"description\":\"{Bad}\"}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/v/description");
-            yield return Case(
-                "annotation_value",
-                Closed($"\"v\":{{\"type\":\"string\",\"examples\":[\"a\",\"{Bad}\"]}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/v/examples/1");
-            yield return Case(
-                "annotation_name",
-                Closed($"\"v\":{{\"type\":\"string\",\"default\":{{\"{Bad}\":1}}}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/properties/v/default");
-            yield return Case(
-                "required_value",
-                Closed("\"v\":{\"type\":\"string\"}", $",\"required\":[\"{Bad}\"]"),
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "/required/0");
-            yield return Case(
-                "const_outside_enum",
-                Closed($"\"v\":{{\"type\":\"string\",\"enum\":[\"a\"],\"const\":\"{Bad}\"}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/v/const");
-            yield return Case(
-                "enum_of_a_number",
-                Closed($"\"v\":{{\"type\":\"integer\",\"enum\":[\"{Bad}\",\"a\"]}}"),
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "/properties/v/enum/0");
-        }
-    }
+    public static IEnumerable<TestCaseData> BadSchemas =>
+    [
+        Case("root_name", InvalidSchema, "",
+            Closed("\"v\":{\"type\":\"string\"}", $",\"{Bad}\":1")),
+        Case("property_name", InvalidSchema, "/properties",
+            Closed($"\"{Bad}\":{{\"type\":\"string\"}}")),
+        Case("escaped_name", InvalidSchema, "/properties/a~1b~0c/description",
+            Closed($"\"a/b~c\":{{\"type\":\"string\",\"description\":\"{Bad}\"}}")),
+        Case("type_value", InvalidSchema, "/properties/v/type",
+            Closed($"\"v\":{{\"type\":\"{Bad}\"}}")),
+        Case("description_value", InvalidSchema, "/properties/v/description",
+            Closed($"\"v\":{{\"type\":\"string\",\"description\":\"{Bad}\"}}")),
+        Case("annotation_value", InvalidSchema, "/properties/v/examples/1",
+            Closed($"\"v\":{{\"type\":\"string\",\"examples\":[\"a\",\"{Bad}\"]}}")),
+        Case("annotation_name", InvalidSchema, "/properties/v/default",
+            Closed($"\"v\":{{\"type\":\"string\",\"default\":{{\"{Bad}\":1}}}}")),
+        Case("required_value", InvalidSchema, "/required/0",
+            Closed("\"v\":{\"type\":\"string\"}", $",\"required\":[\"{Bad}\"]")),
+        Case("const_outside_enum", InvalidConstraint, "/properties/v/const",
+            Closed($"\"v\":{{\"type\":\"string\",\"enum\":[\"a\"],\"const\":\"{Bad}\"}}")),
+        Case("enum_of_a_number", InvalidConstraint, "/properties/v/enum/0",
+            Closed($"\"v\":{{\"type\":\"integer\",\"enum\":[\"{Bad}\",\"a\"]}}")),
+    ];
 
     [TestCaseSource(nameof(BadSchemas))]
     public void Compile_RefusesInvalidSchemaText(
@@ -71,7 +40,7 @@ public sealed class InvalidSchemaTextTests
         ToolEnvelopePlanDiagnosticCode code,
         string pointer)
     {
-        Diagnostics(schema).Should().Contain(diagnostic =>
+        DiagnosticsFor(schema).Should().Contain(diagnostic =>
             diagnostic.Code == code && diagnostic.JsonPointer == pointer);
     }
 
@@ -84,7 +53,7 @@ public sealed class InvalidSchemaTextTests
         var items = type == "array" ? ",\"items\":{\"type\":\"string\"}" : string.Empty;
         var schema = Closed($"\"v\":{{\"type\":\"{type}\",\"{keyword}\":\"1\"{items}}}");
 
-        Diagnostics(schema).Should().Contain(diagnostic =>
+        DiagnosticsFor(schema).Should().Contain(diagnostic =>
             diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidConstraint
             && diagnostic.JsonPointer == $"/properties/v/{keyword}");
     }
@@ -135,7 +104,7 @@ public sealed class InvalidSchemaTextTests
     {
         var plan = TestCatalog.Plan(tools:
         [
-            ToolDefinition.Parse("t", "Test.", Closed("\"v\":{\"type\":\"string\"}")),
+            Tool(Closed("\"v\":{\"type\":\"string\"}")),
         ]);
         using var document = InvalidUtf8("""{"v":"?"}""");
 
@@ -154,21 +123,10 @@ public sealed class InvalidSchemaTextTests
         return JsonDocument.Parse(bytes);
     }
 
-    private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(string schema)
-    {
-        var tool = ToolDefinition.Parse("t", "Test.", schema);
-        Action compile = () => TestCatalog.Plan(tools: [tool]);
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
-
-    private static string Closed(string properties, string extra = "") =>
-        $"{{\"type\":\"object\",\"properties\":{{{properties}}}{extra},"
-        + "\"additionalProperties\":false}";
-
     private static TestCaseData Case(
         string name,
-        string schema,
         ToolEnvelopePlanDiagnosticCode code,
-        string pointer) =>
+        string pointer,
+        string schema) =>
         new TestCaseData(schema, code, pointer).SetName($"{{m}}_{name}");
 }

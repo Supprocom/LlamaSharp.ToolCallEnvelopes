@@ -28,42 +28,26 @@ public sealed class SchemaKindCombinationTests
         new("null", "null"),
     ];
 
-    public static IEnumerable<TestCaseData> EveryDeclaredKindAndJsonValue =>
-        from declared in DeclaredKinds
-        from value in JsonValues
-        select new TestCaseData(declared, value)
-            .SetName($"Schema_kind_{declared.Name}_value_{value.Name}");
-
-    [TestCaseSource(nameof(EveryDeclaredKindAndJsonValue))]
-    public void EveryDeclaredKindAndJsonValue_AgreesWithJsonSchema(
-        SchemaKindCase declared,
-        JsonValueCase value)
-    {
-        var schema = "{\"type\":\"object\",\"properties\":{\"value\":"
-                     + declared.Schema
-                     + "},\"required\":[\"value\"],\"additionalProperties\":false}";
-        var reference = JsonSchema.FromText(schema);
-        var turn = TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("kind_matrix", "Exercises every JSON kind.", schema)]);
-
-        SchemaAgreement.AssertValidatesLike(
-            reference,
-            turn,
-            "kind_matrix",
-            $"{{\"value\":{value.Json}}}");
-    }
-
     [Test]
-    public void GeneratedKindMatrix_CoversEveryDeclaredAndObservedCombinationExactlyOnce()
+    public void EveryDeclaredKindAndJsonValue_AgreesWithJsonSchema(
+        [ValueSource(nameof(DeclaredKinds))] SchemaKindCase declared,
+        [ValueSource(nameof(JsonValues))] JsonValueCase value)
     {
-        var cases = EveryDeclaredKindAndJsonValue.ToArray();
+        var schema = TestCatalog.Closed(
+            $"\"value\":{declared.Schema}", ",\"required\":[\"value\"]");
+        var reference = JsonSchema.FromText(schema);
+        var turn = TestCatalog.Turn(ToolChoice.Required, tools: [TestCatalog.Tool(schema)]);
 
-        cases.Should().HaveCount(DeclaredKinds.Length * JsonValues.Length);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+        SchemaAgreement.AssertValidatesLike(reference, turn, "t", $"{{\"value\":{value.Json}}}");
     }
 
-    public sealed record SchemaKindCase(string Name, string Schema);
+    public sealed record SchemaKindCase(string Name, string Schema)
+    {
+        public override string ToString() => Name;
+    }
 
-    public sealed record JsonValueCase(string Name, string Json);
+    public sealed record JsonValueCase(string Name, string Json)
+    {
+        public override string ToString() => Name;
+    }
 }

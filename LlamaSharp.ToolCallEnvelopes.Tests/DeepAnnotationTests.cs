@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
@@ -28,25 +27,8 @@ public sealed class DeepAnnotationTests
     public void Compile_RepresentsTheDeepestAnnotationOnASmallStack()
     {
         ToolEnvelopePlan? plan = null;
-        ExceptionDispatchInfo? failure = null;
-        var thread = new Thread(
-            () =>
-            {
-                try
-                {
-                    plan = Compile(Deepest);
-                }
-                catch (Exception exception)
-                {
-                    failure = ExceptionDispatchInfo.Capture(exception);
-                }
-            },
-            maxStackSize: 256 * 1024);
+        DeepSchemaTests.OnThread(256 * 1024, () => plan = Compile(Deepest));
 
-        thread.Start();
-        thread.Join();
-
-        failure?.Throw();
         plan!.Metrics.ToolCount.Should().Be(1);
     }
 
@@ -55,7 +37,7 @@ public sealed class DeepAnnotationTests
     {
         var json = Head + new string('[', 300) + new string(']', 300) + Tail;
 
-        var plan = TestCatalog.Plan(tools: [ToolDefinition.Parse("t", "Test.", json)]);
+        var plan = TestCatalog.Plan(tools: [TestCatalog.Tool(json)]);
 
         plan.Metrics.ToolCount.Should().Be(1);
     }
