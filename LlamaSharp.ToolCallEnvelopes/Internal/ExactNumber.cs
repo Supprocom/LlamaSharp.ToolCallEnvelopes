@@ -80,6 +80,12 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
         return Parse(text) == this ? text : ToJsonText();
     }
 
+    // The value has to be a whole number in the decimal range, so these are 29 digits at most.
+    internal string WholeText() =>
+        Digits.Length == 0
+            ? "0"
+            : (Negative ? "-" : string.Empty) + Digits + new string('0', (int)Exponent);
+
     // The shorter of exact fixed and exact scientific notation; fixed wins a tie.
     internal string ToJsonText()
     {
@@ -101,7 +107,7 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
 
         // Fixed notation is built only when it is no longer than the scientific text.
         if (Exponent >= 0)
-            return sign + Digits + new string('0', (int)Exponent);
+            return WholeText();
         return pointPosition > 0
             ? $"{sign}{Digits[..(int)pointPosition]}.{Digits[(int)pointPosition..]}"
             : $"{sign}0.{new string('0', (int)-pointPosition)}{Digits}";

@@ -86,7 +86,8 @@ once in schema order, whitespace is compact, tool names are literal terminals,
 and every repetition is bounded. Inclusive numeric ranges and the aggregate
 envelope limit are checked by the completed parser because encoding arbitrary
 decimal intervals or a cross-field character sum in GBNF would make sampling
-larger and less predictable. The completed parser remains property-order
+larger and less predictable. A `text` or `refusal` of white space alone is
+refused by the completed parser as well. The completed parser remains property-order
 independent and enforces every admitted constraint before a call reaches
 application code.
 

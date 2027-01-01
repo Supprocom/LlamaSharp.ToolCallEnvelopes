@@ -563,8 +563,9 @@ internal static class GrammarBuilder
                        $"{rulePrefix}-fraction");
         }
 
-        // A const or enum value. The schema's own spelling is always accepted; a text with
-        // escapes or characters outside ASCII is accepted in the other spellings too.
+        // A const or enum value. A number has the one spelling SchemaCompiler chose. A text is
+        // accepted as the schema spells it, and with escapes or characters outside ASCII in
+        // the other spellings too.
         private static string Literal(JsonElement value)
         {
             var written = value.GetRawText();
