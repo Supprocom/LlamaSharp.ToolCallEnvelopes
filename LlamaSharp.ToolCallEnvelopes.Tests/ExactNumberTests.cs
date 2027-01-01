@@ -20,9 +20,9 @@ public sealed class ExactNumberTests
         string constraint,
         string value)
     {
-        TryValue(type, constraint, value, out var error).Should().BeFalse();
+        var error = Turn(type, constraint).ErrorFor(TestCatalog.ValueRequest(value));
 
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        error.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
     [TestCase("integer", "", "3.0")]
@@ -35,27 +35,20 @@ public sealed class ExactNumberTests
         string constraint,
         string value)
     {
-        TryValue(type, constraint, value, out _).Should().BeTrue();
+        Turn(type, constraint).AcceptsValue(value).Should().BeTrue();
     }
 
-    [Test]
-    public void Messages_KeepTheDecimalSpellingOfAnExactBound()
+    // The decimal spelling of an exact bound is kept, and every digit of one that decimal rounds.
+    [TestCase("\"minimum\":-0.50,\"maximum\":7.000", "min -0.50, max 7.000",
+        "above the maximum 7.000.")]
+    [TestCase("\"maximum\":7.0000000000000000000000000000001",
+        "max 7.0000000000000000000000000000001", "maximum 7.0000000000000000000000000000001.")]
+    public void Messages_ShowABoundAsItWasDeclared(string constraint, string prompt, string message)
     {
-        var turn = Turn("number", "\"minimum\":-0.50,\"maximum\":7.000");
+        var turn = Turn("number", constraint);
 
-        turn.Prompt[0].Content.Should().Contain("min -0.50, max 7.000");
-        turn.TryParse(Request("8"), out _, out var error).Should().BeFalse();
-        error!.Message.Should().Contain("above the maximum 7.000.");
-    }
-
-    [Test]
-    public void Messages_ShowEveryDigitOfABoundThatDecimalRounds()
-    {
-        var turn = Turn("number", "\"maximum\":7.0000000000000000000000000000001");
-
-        turn.Prompt[0].Content.Should().Contain("max 7.0000000000000000000000000000001");
-        turn.TryParse(Request("8"), out _, out var error).Should().BeFalse();
-        error!.Message.Should().Contain("maximum 7.0000000000000000000000000000001.");
+        turn.Prompt[0].Content.Should().Contain(prompt);
+        turn.ErrorFor(TestCatalog.ValueRequest("8")).Message.Should().Contain(message);
     }
 
     [TestCase("\"minimum\":1.00000000000000000000000000000001,\"maximum\":1")]
@@ -102,7 +95,7 @@ public sealed class ExactNumberTests
                 };
                 var expected = value >= low && value <= high && (!integer || value % Unit == 0);
 
-                turn.TryParse(Request(Text(value)), out _, out _)
+                turn.AcceptsValue(Text(value))
                     .Should().Be(expected, $"{Text(low)} <= {Text(value)} <= {Text(high)}");
             }
         }
@@ -126,22 +119,10 @@ public sealed class ExactNumberTests
         return (value < 0 ? "-" : string.Empty) + digits[..^Scale] + "." + digits[^Scale..];
     }
 
-    private static bool TryValue(
-        string type,
-        string constraint,
-        string value,
-        out ToolEnvelopeError? error) =>
-        Turn(type, constraint).TryParse(Request(value), out _, out error);
-
-    private static string Request(string value) =>
-        TestCatalog.ToolRequest("t", $"{{\"v\":{value}}}");
-
     private static ToolEnvelopeTurn Turn(string type, string constraint)
     {
         var comma = constraint.Length == 0 ? string.Empty : ",";
-        var schema =
-            $"{{\"type\":\"object\",\"properties\":{{\"v\":{{\"type\":\"{type}\"{comma}"
-            + $"{constraint}}}}},\"additionalProperties\":false}}";
-        return TestCatalog.Turn(tools: [ToolDefinition.Parse("t", "Test.", schema)]);
+        var property = $"{{\"type\":\"{type}\"{comma}{constraint}}}";
+        return TestCatalog.Turn(tools: [TestCatalog.ValueTool(property, required: false)]);
     }
 }

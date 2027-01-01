@@ -12,13 +12,7 @@ public sealed class PercentEncodedReferenceTests
     [TestCase("a~b", "#/$defs/a%7E0b")]
     [TestCase("%", "#/$defs/%25")]
     [TestCase("a b", "#/%24defs/a%20b")]
-    public void Compile_PercentDecodesAReference(string name, string reference)
-    {
-        var turn = Turn(reference, (name, "null"));
-
-        Accepts(turn, "null").Should().BeTrue();
-    }
-
+    // A definition named as the reference is written is still found.
     [TestCase("%", "#/$defs/%")]
     [TestCase("%2", "#/$defs/%2")]
     [TestCase("%zz", "#/$defs/%zz")]
@@ -27,13 +21,13 @@ public sealed class PercentEncodedReferenceTests
     [TestCase("a%20b", "#/$defs/a%20b")]
     [TestCase("a%2Fb", "#/$defs/a%2Fb")]
     [TestCase("%7E1", "#/$defs/%7E1")]
-    public void Compile_StillFindsADefinitionNamedAsTheReferenceIsWritten(
+    public void Compile_FindsTheDefinitionByTheDecodedOrTheWrittenName(
         string name,
         string reference)
     {
         var turn = Turn(reference, (name, "null"));
 
-        Accepts(turn, "null").Should().BeTrue();
+        turn.AcceptsValue("null").Should().BeTrue();
     }
 
     [Test]
@@ -55,7 +49,7 @@ public sealed class PercentEncodedReferenceTests
             }
             """;
 
-        Accepts(Turn(schema), "true").Should().BeTrue();
+        Turn(schema).AcceptsValue("true").Should().BeTrue();
     }
 
     // Reading the reference as written would check calls against the wrong definition.
@@ -64,8 +58,8 @@ public sealed class PercentEncodedReferenceTests
     {
         var turn = Turn("#/$defs/a%20b", ("a b", "null"), ("a%20b", "boolean"));
 
-        Accepts(turn, "null").Should().BeTrue();
-        Accepts(turn, "true").Should().BeFalse();
+        turn.AcceptsValue("null").Should().BeTrue();
+        turn.AcceptsValue("true").Should().BeFalse();
     }
 
     [Test]
@@ -88,7 +82,7 @@ public sealed class PercentEncodedReferenceTests
             }
             """;
 
-        Accepts(Turn(schema), "true").Should().BeTrue();
+        Turn(schema).AcceptsValue("true").Should().BeTrue();
     }
 
     [TestCase("#/$defs/%")]
@@ -99,10 +93,8 @@ public sealed class PercentEncodedReferenceTests
     [TestCase("#/$defs/%7E2")]
     public void Compile_RefusesAReferenceThatNeitherReadingResolves(string reference)
     {
-        Action compile = () => Turn(reference, ("other", "null"));
-
-        var diagnostic = compile.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().ContainSingle().Which;
+        var diagnostic = TestCatalog.DiagnosticsFor(Schema(reference, ("other", "null")))
+            .Should().ContainSingle().Which;
         diagnostic.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.UnknownReference);
         diagnostic.JsonPointer.Should().Be("/properties/v/$ref");
     }
@@ -127,10 +119,7 @@ public sealed class PercentEncodedReferenceTests
             }
             """;
 
-        Action compile = () => Turn(schema);
-
-        compile.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().ContainSingle()
+        TestCatalog.DiagnosticsFor(schema).Should().ContainSingle()
             .Which.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.UnknownReference);
     }
 
@@ -153,10 +142,7 @@ public sealed class PercentEncodedReferenceTests
             }
             """;
 
-        Action compile = () => Turn(schema);
-
-        compile.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().ContainSingle()
+        TestCatalog.DiagnosticsFor(schema).Should().ContainSingle()
             .Which.Code.Should().Be(ToolEnvelopePlanDiagnosticCode.CircularReference);
     }
 
@@ -176,27 +162,24 @@ public sealed class PercentEncodedReferenceTests
             }
             """;
 
-        var plan = TestCatalog.Plan(tools: [ToolDefinition.Parse("refer", "Refers.", schema)]);
+        var plan = TestCatalog.Plan(tools: [TestCatalog.Tool(schema)]);
 
         plan.Metrics.SchemaRuleCount.Should().Be(2);
     }
 
-    private static ToolEnvelopeTurn Turn(
-        string reference,
-        params (string Name, string Type)[] definitions)
+    private static string Schema(string reference, params (string Name, string Type)[] definitions)
     {
         var defs = string.Join(',', definitions.Select(definition =>
             $"{JsonSerializer.Serialize(definition.Name)}:{{\"type\":\"{definition.Type}\"}}"));
-        return Turn(
-            "{\"type\":\"object\",\"$defs\":{" + defs + "},\"properties\":{\"v\":{\"$ref\":"
-            + JsonSerializer.Serialize(reference) + "}},\"additionalProperties\":false}");
+        return "{\"type\":\"object\",\"$defs\":{" + defs + "},\"properties\":{\"v\":{\"$ref\":"
+               + JsonSerializer.Serialize(reference) + "}},\"additionalProperties\":false}";
     }
 
-    private static ToolEnvelopeTurn Turn(string schema) =>
-        TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("refer", "Refers.", schema)]);
+    private static ToolEnvelopeTurn Turn(
+        string reference,
+        params (string Name, string Type)[] definitions) =>
+        Turn(Schema(reference, definitions));
 
-    private static bool Accepts(ToolEnvelopeTurn turn, string value) =>
-        turn.TryParse(TestCatalog.ToolRequest("refer", $"{{\"v\":{value}}}"), out _, out _);
+    private static ToolEnvelopeTurn Turn(string schema) =>
+        TestCatalog.Turn(ToolChoice.Required, tools: [TestCatalog.Tool(schema)]);
 }
