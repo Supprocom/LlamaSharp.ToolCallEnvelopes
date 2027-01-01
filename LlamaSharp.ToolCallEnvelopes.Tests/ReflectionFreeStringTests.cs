@@ -7,7 +7,7 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ReflectionFreeStringTests
 {
-    // The default property limit. The grammar grows with the square of the property count.
+    // The default property limit.
     private const int NamesPerPlan = 32;
 
     // Every BMP scalar, and a few hundred supplementary ones up to the last.

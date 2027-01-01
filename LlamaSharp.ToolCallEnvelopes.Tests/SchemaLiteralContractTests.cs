@@ -70,7 +70,7 @@ public sealed class SchemaLiteralContractTests
     }
 
     [TestCaseSource(nameof(CanonicalNumericLiterals))]
-    public void Compile_NormalizesEveryNumericLiteralToItsShortestExactJson(
+    public void Compile_WritesTheShortestExactNumberWhenItsDigitsDontFitTheLimit(
         string keyword,
         string type,
         string declared,
