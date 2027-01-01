@@ -90,22 +90,18 @@ public sealed class ToolEnvelopePlan
     /// </summary>
     public ToolCall CreateCall(int index, string name, JsonElement arguments)
     {
-        if (index < 0)
+        if (index < 0 || index >= Options.MaxCallsPerTurn)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(index),
                 index,
-                "A persisted call index cannot be negative. Supply its zero-based position in the "
-                + "original model tool_calls array.");
-        }
-        if (index >= Options.MaxCallsPerTurn)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(index),
-                index,
-                $"The persisted call index must be between zero and "
-                + $"{Options.MaxCallsPerTurn - 1} for this plan. Recompile with a larger "
-                + "MaxCallsPerTurn only when the application intentionally supports larger batches.");
+                index < 0
+                    ? "A persisted call index cannot be negative. Supply its zero-based position "
+                      + "in the original model tool_calls array."
+                    : $"The persisted call index must be between zero and "
+                      + $"{Options.MaxCallsPerTurn - 1} for this plan. Recompile with a larger "
+                      + "MaxCallsPerTurn only when the application intentionally supports larger "
+                      + "batches.");
         }
         Guard.NotNull(
             name,
@@ -171,47 +167,34 @@ public sealed class ToolEnvelopePlan
         [NotNullWhen(true)] out ToolCall? call,
         [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
+        // The three reasons to refuse a call, in this order.
+        var violation =
+            arguments.ValueKind != JsonValueKind.Object
+                ? new SchemaViolation(
+                    pointer,
+                    $"Expected tool arguments to be a JSON object, but the supplied value was "
+                    + $"{arguments.ValueKind}.",
+                    ToolEnvelopeErrorCode.InvalidArguments)
+            : !_toolsByName.TryGetValue(name, out var tool)
+                ? new SchemaViolation(
+                    pointer,
+                    $"Tool '{name}' is not in this plan.",
+                    ToolEnvelopeErrorCode.UnknownTool)
+            : SchemaValidator.Validate(tool.Arguments, arguments, pointer, Options.Limits);
+        if (violation is null)
+        {
+            call = new ToolCall(index, name, arguments);
+            error = null;
+            return true;
+        }
+
         call = null;
-        error = null;
-
-        if (arguments.ValueKind != JsonValueKind.Object)
-        {
-            error = Error(
-                ToolEnvelopeErrorCode.InvalidArguments,
-                $"Expected tool arguments to be a JSON object, but the supplied value was "
-                + $"{arguments.ValueKind}.",
-                pointer,
-                RawTextOrEmpty(arguments));
-            return false;
-        }
-
-        if (!_toolsByName.TryGetValue(name, out var tool))
-        {
-            error = Error(
-                ToolEnvelopeErrorCode.UnknownTool,
-                $"Tool '{name}' is not in this plan.",
-                pointer,
-                arguments.GetRawText());
-            return false;
-        }
-
-        if (!SchemaValidator.TryValidate(
-                tool.Arguments,
-                arguments,
-                pointer,
-                Options.Limits,
-                out var violation))
-        {
-            error = Error(
-                violation.Code,
-                violation.Message,
-                violation.JsonPointer,
-                arguments.GetRawText());
-            return false;
-        }
-
-        call = new ToolCall(index, name, arguments);
-        return true;
+        error = Error(
+            violation.Code,
+            violation.Message,
+            violation.JsonPointer,
+            arguments.ValueKind == JsonValueKind.Undefined ? string.Empty : arguments.GetRawText());
+        return false;
     }
 
     internal bool ContainsTool(string name) => _toolsByName.ContainsKey(name);
@@ -235,26 +218,27 @@ public sealed class ToolEnvelopePlan
     {
         if (!_variants.TryGetValue(choice, out var variant))
         {
-            var message = choice.Kind switch
-            {
-                ToolChoiceKind.Required when _compiledTools.Count == 0 =>
-                    "ToolChoice.Required cannot be used because this plan contains no tools. Use "
-                    + "ToolChoice.None or Auto for a final response, or compile the plan with at "
-                    + "least one ToolDefinition.",
-                ToolChoiceKind.Named =>
-                    Tools.Count == 0
-                        ? $"ToolChoice.Named refers to '{choice.ToolName}', but this plan contains "
-                          + "no tools. Use ToolChoice.None or Auto for a final response, or compile "
-                          + "the plan with the named ToolDefinition before creating the turn."
-                        : $"ToolChoice.Named refers to '{choice.ToolName}', which is not in this "
-                          + $"plan. Choose one of the compiled names: {string.Join(", ", Tools.Select(
-                              tool => $"'{tool.Name}'"))}.",
-                _ =>
-                    $"Tool choice '{choice}' has no compiled prompt and grammar variant in this "
-                    + "plan. Reuse ToolChoice.Auto, None, Required, or Named with a name from "
-                    + "ToolEnvelopePlan.Tools.",
-            };
-            throw new ArgumentException(message, nameof(choice));
+            throw new ArgumentException(
+                choice.Kind switch
+                {
+                    ToolChoiceKind.Required when _compiledTools.Count == 0 =>
+                        "ToolChoice.Required cannot be used because this plan contains no tools. "
+                        + "Use ToolChoice.None or Auto for a final response, or compile the plan "
+                        + "with at least one ToolDefinition.",
+                    ToolChoiceKind.Named when Tools.Count == 0 =>
+                        $"ToolChoice.Named refers to '{choice.ToolName}', but this plan contains "
+                        + "no tools. Use ToolChoice.None or Auto for a final response, or compile "
+                        + "the plan with the named ToolDefinition before creating the turn.",
+                    ToolChoiceKind.Named =>
+                        $"ToolChoice.Named refers to '{choice.ToolName}', which is not in this "
+                        + $"plan. Choose one of the compiled names: {string.Join(", ", Tools.Select(
+                            tool => $"'{tool.Name}'"))}.",
+                    _ =>
+                        $"Tool choice '{choice}' has no compiled prompt and grammar variant in "
+                        + "this plan. Reuse ToolChoice.Auto, None, Required, or Named with a name "
+                        + "from ToolEnvelopePlan.Tools.",
+                },
+                nameof(choice));
         }
 
         var system = SemanticPromptBuilder.BuildSystemMessage(
@@ -300,80 +284,73 @@ public sealed class ToolEnvelopePlan
             var message = messages[messageIndex];
             if (message.Role == ToolMessageRole.System)
             {
-                throw new ArgumentException(
+                throw Invalid(
                     $"Prompt history message {messageIndex} has the System role. System policy must "
                     + "be supplied once through CreateTurn's systemPrompt argument so the package "
-                    + "can append its matching output contract without competing system messages.",
-                    nameof(messages));
+                    + "can append its matching output contract without competing system messages.");
             }
 
             if (message.Calls.Count > Options.MaxCallsPerTurn)
             {
-                throw new ArgumentException(
-                    $"Prompt history message {messageIndex} contains {message.Calls.Count} assistant "
-                    + $"calls, but this plan permits at most {Options.MaxCallsPerTurn}. Split the "
-                    + "batch or compile a deliberate larger limit before reusing this history.",
-                    nameof(messages));
+                throw Invalid(
+                    $"Prompt history message {messageIndex} contains {message.Calls.Count} "
+                    + $"assistant calls, but this plan permits at most {Options.MaxCallsPerTurn}. "
+                    + "Split the batch or compile a deliberate larger limit before reusing this "
+                    + "history.");
             }
 
             foreach (var call in message.Calls)
-                ValidateHistoryCall(call, nameof(messages), $"message {messageIndex} call {call.Index}");
+                ValidateCall(call, $"message {messageIndex} call {call.Index}");
 
             if (message.AnsweredCall is { } answeredCall)
             {
-                ValidateHistoryCall(
+                ValidateCall(
                     answeredCall,
-                    nameof(messages),
                     $"tool-result message {messageIndex} call {answeredCall.Index}");
                 if (message.ToolResultContent.Length > Options.Limits.MaxToolResultCharacters)
                 {
-                    throw new ArgumentException(
+                    throw Invalid(
                         $"Prompt history tool-result message {messageIndex} contains "
                         + $"{message.ToolResultContent.Length} result characters, but this plan "
                         + $"permits at most {Options.Limits.MaxToolResultCharacters}. Summarize or "
                         + "truncate the result before adding it to history, or deliberately raise "
-                        + "MaxToolResultCharacters after checking context and memory budgets.",
-                        nameof(messages));
+                        + "MaxToolResultCharacters after checking context and memory budgets.");
                 }
             }
         }
-    }
 
-    private void ValidateHistoryCall(
-        ToolCall call,
-        string parameterName,
-        string historyLocation)
-    {
-        if (call.Index >= Options.MaxCallsPerTurn)
-        {
-            throw new ArgumentException(
-                $"Prompt history {historyLocation} has index {call.Index}, but this plan permits "
-                + $"indexes zero through {Options.MaxCallsPerTurn - 1}. Rehydrate persisted calls "
-                + "with this plan's CreateCall method before adding them to history.",
-                parameterName);
-        }
+        static ArgumentException Invalid(string problem) => new(problem, nameof(messages));
 
-        if (!TryCreateCall(
-                call.Index,
-                call.Name,
-                call.Arguments,
-                string.Empty,
-                out _,
-                out var error))
+        void ValidateCall(ToolCall call, string historyLocation)
         {
-            throw new ArgumentException(
-                $"Prompt history {historyLocation} is incompatible with this plan. {error.Message} "
-                + "Rehydrate persisted calls with this plan's CreateCall method and reject history "
-                + "that no longer matches the current catalog or schema.",
-                parameterName);
+            if (call.Index >= Options.MaxCallsPerTurn)
+            {
+                throw Invalid(
+                    $"Prompt history {historyLocation} has index {call.Index}, but this plan "
+                    + $"permits indexes zero through {Options.MaxCallsPerTurn - 1}. Rehydrate "
+                    + "persisted calls with this plan's CreateCall method before adding them to "
+                    + "history.");
+            }
+
+            if (!TryCreateCall(
+                    call.Index,
+                    call.Name,
+                    call.Arguments,
+                    string.Empty,
+                    out _,
+                    out var error))
+            {
+                throw Invalid(
+                    $"Prompt history {historyLocation} is incompatible with this plan. "
+                    + $"{error.Message} Rehydrate persisted calls with this plan's CreateCall "
+                    + "method and reject history that no longer matches the current catalog or "
+                    + "schema.");
+            }
         }
     }
 
     internal string CreateDiagnosticPreview(string payload) =>
         DiagnosticPreview.Create(payload, Options.Limits.MaxDiagnosticPreviewCharacters);
-
-    private static string RawTextOrEmpty(JsonElement value) =>
-        value.ValueKind == JsonValueKind.Undefined ? string.Empty : value.GetRawText();
 
     private sealed record RepairContext(ToolEnvelopeError Error, string InvalidOutputPreview);
 }

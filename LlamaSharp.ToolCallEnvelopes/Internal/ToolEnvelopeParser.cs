@@ -1,54 +1,71 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
-internal static class ToolEnvelopeParser
+// Reads one reply. A method returns null after it has kept the error.
+internal sealed class ToolEnvelopeParser(ToolEnvelopeTurn turn, string output)
 {
+    private ToolEnvelopeError? _error;
+
+    private ToolEnvelopePlan Plan => turn.Plan;
+
+    private bool RequiresCalls =>
+        turn.Choice.Kind is ToolChoiceKind.Required or ToolChoiceKind.Named;
+
     internal static bool TryParse(
         ToolEnvelopeTurn turn,
         string output,
         [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
         [NotNullWhen(false)] out ToolEnvelopeError? error)
     {
-        outcome = null;
-        error = null;
-        var plan = turn.Plan;
-
-        if (string.IsNullOrWhiteSpace(output))
+        var reply = new ToolEnvelopeParser(turn, output);
+        outcome = reply.Read();
+        if (outcome is not null)
         {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.EmptyOutput,
-                $"Expected one complete JSON object, but the model returned "
-                + $"{(output.Length == 0 ? "no characters" : "only whitespace")}.",
-                string.Empty,
-                output);
-            return false;
+            error = null;
+            return true;
         }
 
-        if (output.Length > plan.Options.Limits.MaxEnvelopeCharacters)
+        error = reply._error
+            ?? throw new UnreachableException("A reply without an outcome has an error.");
+        return false;
+    }
+
+    private ToolEnvelopeOutcome? Reject(
+        ToolEnvelopeErrorCode code,
+        string problem,
+        string pointer = "")
+    {
+        _error = Plan.Error(code, problem, pointer, output);
+        return null;
+    }
+
+    private ToolEnvelopeOutcome? Read()
+    {
+        if (string.IsNullOrWhiteSpace(output))
         {
-            error = plan.Error(
+            return Reject(
+                ToolEnvelopeErrorCode.EmptyOutput,
+                $"Expected one complete JSON object, but the model returned "
+                + $"{(output.Length == 0 ? "no characters" : "only whitespace")}.");
+        }
+
+        var limits = Plan.Options.Limits;
+        if (output.Length > limits.MaxEnvelopeCharacters)
+        {
+            return Reject(
                 ToolEnvelopeErrorCode.OutputTooLarge,
-                $"Expected at most {plan.Options.Limits.MaxEnvelopeCharacters} response characters, "
-                + $"but the model returned {output.Length}.",
-                string.Empty,
-                output);
-            return false;
+                $"Expected at most {limits.MaxEnvelopeCharacters} response characters, "
+                + $"but the model returned {output.Length}.");
         }
 
         if (!JsonStringUnicode.TryValidateResponse(output, out var responseProblem))
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.MalformedJson,
-                responseProblem,
-                string.Empty,
-                output);
-            return false;
-        }
+            return Reject(ToolEnvelopeErrorCode.MalformedJson, responseProblem);
 
-        var maximumDepth = plan.Options.Limits.MaxSchemaDepth;
+        var maximumDepth = limits.MaxSchemaDepth;
         JsonDocument document;
         try
         {
@@ -61,251 +78,159 @@ internal static class ToolEnvelopeParser
         }
         catch (JsonException exception)
         {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.MalformedJson,
-                $"The model output is not one complete JSON value: {exception.Message}",
-                string.Empty,
-                output);
-            return false;
+                $"The model output is not one complete JSON value: {exception.Message}");
         }
 
         using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                error = plan.Error(
-                    ToolEnvelopeErrorCode.ExpectedObject,
-                    $"Expected one JSON object at the response root, but the model returned "
-                    + $"{Describe(root)}.",
-                    string.Empty,
-                    output);
-                return false;
-            }
-
-            var properties = root.EnumerateObject().ToArray();
-            if (!TryCheckUnique(properties, plan, output, string.Empty, out error))
-                return false;
-            // UGG override: UGG7001
-            // Why: a reply holds exactly one root field.
-            if (properties.Length != 1)
-            {
-                var observed = properties.Length == 0
-                    ? "no fields"
-                    : $"{properties.Length} fields ({string.Join(", ", properties.Select(
-                        property => $"'{property.Name}'"))})";
-                error = plan.Error(
-                    ToolEnvelopeErrorCode.UnknownProperty,
-                    $"Expected exactly one root field named 'text', 'tool_calls', or 'refusal', "
-                    + $"but the model returned {observed}.",
-                    string.Empty,
-                    output);
-                return false;
-            }
-
-            var property = properties[0];
-            return property.Name switch
-            {
-                "text" => TryParseText(turn, property.Value, output, out outcome, out error),
-                "tool_calls" => TryParseCalls(turn, property.Value, output, out outcome, out error),
-                "refusal" => TryParseRefusal(turn, property.Value, output, out outcome, out error),
-                _ => RejectUnknownRoot(plan, property.Name, output, out outcome, out error),
-            };
-        }
+            return ReadRoot(document.RootElement);
     }
 
-    private static bool TryParseText(
-        ToolEnvelopeTurn turn,
-        JsonElement value,
-        string output,
-        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
-        [NotNullWhen(false)] out ToolEnvelopeError? error)
+    private ToolEnvelopeOutcome? ReadRoot(JsonElement root)
     {
-        outcome = null;
-        error = null;
-        var plan = turn.Plan;
-        if (turn.Choice.Kind is ToolChoiceKind.Required or ToolChoiceKind.Named)
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.ToolCallsRequired,
-                "This turn requires the 'tool_calls' branch, but the model returned the 'text' "
-                + "branch.",
-                "/text",
-                output);
-            return false;
+            return Reject(
+                ToolEnvelopeErrorCode.ExpectedObject,
+                $"Expected one JSON object at the response root, but the model returned "
+                + $"{Describe(root)}.");
         }
 
+        var properties = root.EnumerateObject().ToArray();
+        if (!CheckUnique(properties, string.Empty))
+            return null;
+        // UGG override: UGG7001
+        // Why: a reply holds exactly one root field.
+        if (properties.Length != 1)
+        {
+            var observed = properties.Length == 0
+                ? "no fields"
+                : $"{properties.Length} fields ({string.Join(", ", properties.Select(
+                    property => $"'{property.Name}'"))})";
+            return Reject(
+                ToolEnvelopeErrorCode.UnknownProperty,
+                $"Expected exactly one root field named 'text', 'tool_calls', or 'refusal', "
+                + $"but the model returned {observed}.");
+        }
+
+        var property = properties[0];
+        return property.Name switch
+        {
+            "text" => RequiresCalls
+                ? Reject(
+                    ToolEnvelopeErrorCode.ToolCallsRequired,
+                    "This turn requires the 'tool_calls' branch, but the model returned the "
+                    + "'text' branch.",
+                    "/text")
+                : ReadText(
+                    property.Name,
+                    property.Value,
+                    ToolEnvelopeErrorCode.EmptyText,
+                    ToolEnvelopeErrorCode.TextTooLarge,
+                    Plan.Options.Limits.MaxFinalTextCharacters,
+                    text => new ToolEnvelopeOutcome.AssistantMessage(text)),
+            "tool_calls" => ReadCalls(property.Value),
+            "refusal" => !Plan.Options.AllowRefusal || RequiresCalls
+                ? Reject(
+                    ToolEnvelopeErrorCode.RefusalNotAllowed,
+                    "This turn does not permit the 'refusal' branch, but the model returned it.",
+                    "/refusal")
+                : ReadText(
+                    property.Name,
+                    property.Value,
+                    ToolEnvelopeErrorCode.EmptyRefusal,
+                    ToolEnvelopeErrorCode.RefusalTooLarge,
+                    Plan.Options.Limits.MaxRefusalCharacters,
+                    refusal => new ToolEnvelopeOutcome.Refusal(refusal)),
+            _ => Reject(
+                ToolEnvelopeErrorCode.UnknownProperty,
+                $"Envelope property '{property.Name}' is not allowed.",
+                $"/{JsonPointers.Escape(property.Name)}"),
+        };
+    }
+
+    // The 'text' and 'refusal' branches: one string that is not blank and not too long.
+    private ToolEnvelopeOutcome? ReadText(
+        string name,
+        JsonElement value,
+        ToolEnvelopeErrorCode emptyCode,
+        ToolEnvelopeErrorCode tooLargeCode,
+        int limit,
+        Func<string, ToolEnvelopeOutcome> create)
+    {
+        var pointer = $"/{name}";
         if (value.ValueKind != JsonValueKind.String)
         {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.InvalidPropertyType,
-                $"Expected 'text' to be a JSON string, but the model returned {Describe(value)}.",
-                "/text",
-                output);
-            return false;
+                $"Expected '{name}' to be a JSON string, but the model returned "
+                + $"{Describe(value)}.",
+                pointer);
         }
 
         if (!JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.MalformedJson,
-                unicodeProblem,
-                "/text",
-                output);
-            return false;
-        }
+            return Reject(ToolEnvelopeErrorCode.MalformedJson, unicodeProblem, pointer);
 
         var text = JsonStringUnicode.Text(value);
         if (string.IsNullOrWhiteSpace(text))
         {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.EmptyText,
-                $"Expected 'text' to contain at least one non-whitespace character, but the model "
-                + $"returned a {text.Length}-character blank string.",
-                "/text",
-                output);
-            return false;
+            return Reject(
+                emptyCode,
+                $"Expected '{name}' to contain at least one non-whitespace character, but the "
+                + $"model returned a {text.Length}-character blank string.",
+                pointer);
         }
 
-        var textCharacters = text.EnumerateRunes().Count();
-        if (textCharacters > plan.Options.Limits.MaxFinalTextCharacters)
+        var characters = text.EnumerateRunes().Count();
+        if (characters > limit)
         {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.TextTooLarge,
-                $"Expected 'text' to contain at most "
-                + $"{plan.Options.Limits.MaxFinalTextCharacters} Unicode characters, but the model "
-                + $"returned {textCharacters}.",
-                "/text",
-                output);
-            return false;
+            return Reject(
+                tooLargeCode,
+                $"Expected '{name}' to contain at most {limit} Unicode characters, but the model "
+                + $"returned {characters}.",
+                pointer);
         }
 
-        outcome = new ToolEnvelopeOutcome.AssistantMessage(text);
-        return true;
+        return create(text);
     }
 
-    private static bool TryParseRefusal(
-        ToolEnvelopeTurn turn,
-        JsonElement value,
-        string output,
-        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
-        [NotNullWhen(false)] out ToolEnvelopeError? error)
+    private ToolEnvelopeOutcome? ReadCalls(JsonElement value)
     {
-        outcome = null;
-        error = null;
-        var plan = turn.Plan;
-        if (!plan.Options.AllowRefusal
-            || turn.Choice.Kind is ToolChoiceKind.Required or ToolChoiceKind.Named)
+        if (turn.Choice.Kind == ToolChoiceKind.None || Plan.Tools.Count == 0)
         {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.RefusalNotAllowed,
-                "This turn does not permit the 'refusal' branch, but the model returned it.",
-                "/refusal",
-                output);
-            return false;
-        }
-
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.InvalidPropertyType,
-                $"Expected 'refusal' to be a JSON string, but the model returned "
-                + $"{Describe(value)}.",
-                "/refusal",
-                output);
-            return false;
-        }
-
-        if (!JsonStringUnicode.TryValidate(value, out var unicodeProblem))
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.MalformedJson,
-                unicodeProblem,
-                "/refusal",
-                output);
-            return false;
-        }
-
-        var refusal = JsonStringUnicode.Text(value);
-        if (string.IsNullOrWhiteSpace(refusal))
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.EmptyRefusal,
-                $"Expected 'refusal' to contain at least one non-whitespace character, but the "
-                + $"model returned a {refusal.Length}-character blank string.",
-                "/refusal",
-                output);
-            return false;
-        }
-
-        var refusalCharacters = refusal.EnumerateRunes().Count();
-        if (refusalCharacters > plan.Options.Limits.MaxRefusalCharacters)
-        {
-            error = plan.Error(
-                ToolEnvelopeErrorCode.RefusalTooLarge,
-                $"Expected 'refusal' to contain at most "
-                + $"{plan.Options.Limits.MaxRefusalCharacters} Unicode characters, but the model "
-                + $"returned {refusalCharacters}.",
-                "/refusal",
-                output);
-            return false;
-        }
-
-        outcome = new ToolEnvelopeOutcome.Refusal(refusal);
-        return true;
-    }
-
-    private static bool TryParseCalls(
-        ToolEnvelopeTurn turn,
-        JsonElement value,
-        string output,
-        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
-        [NotNullWhen(false)] out ToolEnvelopeError? error)
-    {
-        outcome = null;
-        error = null;
-        var plan = turn.Plan;
-        if (turn.Choice.Kind == ToolChoiceKind.None || plan.Tools.Count == 0)
-        {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.ToolCallsNotAllowed,
                 "This turn does not permit the 'tool_calls' branch, but the model returned it.",
-                "/tool_calls",
-                output);
-            return false;
+                "/tool_calls");
         }
 
         if (value.ValueKind != JsonValueKind.Array)
         {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.InvalidPropertyType,
                 $"Expected 'tool_calls' to be a JSON array, but the model returned "
                 + $"{Describe(value)}.",
-                "/tool_calls",
-                output);
-            return false;
+                "/tool_calls");
         }
 
         var count = value.GetArrayLength();
         if (count == 0)
         {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.EmptyToolCalls,
                 "Expected 'tool_calls' to contain at least one call, but the model returned an "
                 + "empty array.",
-                "/tool_calls",
-                output);
-            return false;
+                "/tool_calls");
         }
 
-        if (count > plan.Options.MaxCallsPerTurn)
+        if (count > Plan.Options.MaxCallsPerTurn)
         {
-            error = plan.Error(
+            return Reject(
                 ToolEnvelopeErrorCode.TooManyToolCalls,
-                $"tool_calls contains {count} calls; the turn limit is {plan.Options.MaxCallsPerTurn}.",
-                "/tool_calls",
-                output);
-            return false;
+                $"tool_calls contains {count} calls; the turn limit is "
+                + $"{Plan.Options.MaxCallsPerTurn}.",
+                "/tool_calls");
         }
 
         var calls = new List<ToolCall>(count);
@@ -315,55 +240,47 @@ internal static class ToolEnvelopeParser
             var callPointer = $"/tool_calls/{index}";
             if (callValue.ValueKind != JsonValueKind.Object)
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.InvalidToolCall,
                     $"Expected this tool call to be a JSON object, but the model returned "
                     + $"{Describe(callValue)}.",
-                    callPointer,
-                    output);
-                return false;
+                    callPointer);
             }
 
             var properties = callValue.EnumerateObject().ToArray();
-            if (!TryCheckUnique(properties, plan, output, callPointer, out error))
-                return false;
+            if (!CheckUnique(properties, callPointer))
+                return null;
 
             // UGG override: UGG7001
             // Why: a tool call holds exactly two fields, name and arguments.
             if (properties.Length != 2
                 || properties.Any(property => property.Name is not ("name" or "arguments")))
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.InvalidToolCall,
                     $"Expected exactly the fields 'name' and 'arguments', but the model returned "
                     + $"{properties.Length} field(s): {string.Join(", ", properties.Select(
                         property => $"'{property.Name}'"))}.",
-                    callPointer,
-                    output);
-                return false;
+                    callPointer);
             }
 
             var nameValue = properties.Single(property => property.Name == "name").Value;
             var arguments = properties.Single(property => property.Name == "arguments").Value;
             if (nameValue.ValueKind != JsonValueKind.String)
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.InvalidPropertyType,
                     $"Expected the tool name to be a JSON string, but the model returned "
                     + $"{Describe(nameValue)}.",
-                    $"{callPointer}/name",
-                    output);
-                return false;
+                    $"{callPointer}/name");
             }
 
             if (!JsonStringUnicode.TryValidate(nameValue, out var nameProblem))
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.MalformedJson,
                     nameProblem,
-                    $"{callPointer}/name",
-                    output);
-                return false;
+                    $"{callPointer}/name");
             }
 
             var name = JsonStringUnicode.Text(nameValue);
@@ -371,96 +288,62 @@ internal static class ToolEnvelopeParser
             if (turn.Choice.Kind == ToolChoiceKind.Named
                 && !string.Equals(name, turn.Choice.ToolName, StringComparison.Ordinal))
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.WrongTool,
                     $"This turn requires tool '{turn.Choice.ToolName}', not '{name}'.",
-                    $"{callPointer}/name",
-                    output);
-                return false;
+                    $"{callPointer}/name");
             }
 
-            if (!plan.ContainsTool(name))
+            if (!Plan.ContainsTool(name))
             {
-                error = plan.Error(
+                return Reject(
                     ToolEnvelopeErrorCode.UnknownTool,
                     $"Tool '{name}' is not in this plan.",
-                    $"{callPointer}/name",
-                    output);
-                return false;
+                    $"{callPointer}/name");
             }
 
-            if (!plan.TryCreateCall(
+            if (!Plan.TryCreateCall(
                     index,
                     name,
                     arguments,
                     $"{callPointer}/arguments",
                     out var call,
-                    out error))
+                    out var error))
             {
-                error = error with
-                {
-                    PayloadPreview = plan.CreateDiagnosticPreview(output),
-                };
-                return false;
+                // The preview shows the whole reply, not only the arguments.
+                _error = error with { PayloadPreview = Plan.CreateDiagnosticPreview(output) };
+                return null;
             }
 
             calls.Add(call);
             index++;
         }
 
-        outcome = new ToolEnvelopeOutcome.ToolRequest(calls.AsReadOnly());
-        return true;
+        return new ToolEnvelopeOutcome.ToolRequest(calls.AsReadOnly());
     }
 
-    private static bool TryCheckUnique(
-        IReadOnlyList<JsonProperty> properties,
-        ToolEnvelopePlan plan,
-        string output,
-        string pointer,
-        [NotNullWhen(false)] out ToolEnvelopeError? error)
+    private bool CheckUnique(IReadOnlyList<JsonProperty> properties, string pointer)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in properties)
         {
             if (!JsonStringUnicode.TryValidateName(property, out var nameProblem))
             {
-                error = plan.Error(
-                    ToolEnvelopeErrorCode.MalformedJson,
-                    nameProblem,
-                    pointer,
-                    output);
+                Reject(ToolEnvelopeErrorCode.MalformedJson, nameProblem, pointer);
                 return false;
             }
 
             if (!names.Add(property.Name))
             {
-                error = plan.Error(
+                Reject(
                     ToolEnvelopeErrorCode.DuplicateProperty,
                     $"Property '{property.Name}' is repeated.",
-                    $"{pointer}/{JsonPointers.Escape(property.Name)}",
-                    output);
+                    $"{pointer}/{JsonPointers.Escape(property.Name)}");
                 return false;
             }
         }
 
-        error = null;
         return true;
-    }
-
-    private static bool RejectUnknownRoot(
-        ToolEnvelopePlan plan,
-        string propertyName,
-        string output,
-        [NotNullWhen(true)] out ToolEnvelopeOutcome? outcome,
-        [NotNullWhen(false)] out ToolEnvelopeError? error)
-    {
-        outcome = null;
-        error = plan.Error(
-            ToolEnvelopeErrorCode.UnknownProperty,
-            $"Envelope property '{propertyName}' is not allowed.",
-            $"/{JsonPointers.Escape(propertyName)}",
-            output);
-        return false;
     }
 
     private static string Describe(JsonElement value) => value.ValueKind switch
