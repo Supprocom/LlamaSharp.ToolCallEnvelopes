@@ -14,6 +14,7 @@ internal static class CoverageCheck
         "Internal/ToolEnvelopeParser.cs",
         "Internal/SchemaValidator.cs",
         "ToolEnvelopeStreamReader.cs",
+        "Internal/StreamProjection.cs",
         "Internal/ManagedToolRun.cs",
     ];
 
