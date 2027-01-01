@@ -215,15 +215,10 @@ internal sealed class ManagedToolRun
         var inferenceException = readingException ?? closingException;
         if (inferenceException is not null)
         {
-            var message = ToolRunFailureMessages.Inference(
-                position,
-                inferenceException,
-                ExceptionDetail(inferenceException));
+            var message = ToolRunFailureMessages.Inference(position, Describe(inferenceException));
             if (readingException is not null && closingException is not null)
             {
-                message += ToolRunFailureMessages.ClosingAlsoFailed(
-                    closingException,
-                    ExceptionDetail(closingException));
+                message += ToolRunFailureMessages.ClosingAlsoFailed(Describe(closingException));
             }
 
             throw Fail(
@@ -254,16 +249,12 @@ internal sealed class ManagedToolRun
         var message = failure.Message;
         if (cancellingException is not null)
         {
-            message += ToolRunFailureMessages.CancellingAlsoFailed(
-                cancellingException,
-                ExceptionDetail(cancellingException));
+            message += ToolRunFailureMessages.CancellingAlsoFailed(Describe(cancellingException));
         }
 
         if (closingException is not null)
         {
-            message += ToolRunFailureMessages.ClosingAlsoFailed(
-                closingException,
-                ExceptionDetail(closingException));
+            message += ToolRunFailureMessages.ClosingAlsoFailed(Describe(closingException));
         }
 
         return Fail(
@@ -299,11 +290,7 @@ internal sealed class ManagedToolRun
                 ThrowIfCancelled(exception);
                 throw Fail(
                     ToolRunFailureCode.ToolExecutionFailed,
-                    ToolRunFailureMessages.ToolExecution(
-                        position,
-                        call,
-                        exception,
-                        ExceptionDetail(exception)),
+                    ToolRunFailureMessages.ToolExecution(position, call, Describe(exception)),
                     position,
                     exception: exception);
             }
@@ -360,11 +347,7 @@ internal sealed class ManagedToolRun
             var position = new RunPosition(update.TurnIndex, update.AttemptIndex);
             throw Fail(
                 ToolRunFailureCode.ObserverFailed,
-                ToolRunFailureMessages.Observer(
-                    position,
-                    update,
-                    exception,
-                    ExceptionDetail(exception)),
+                ToolRunFailureMessages.Observer(position, update, Describe(exception)),
                 position,
                 exception: exception);
         }
@@ -460,7 +443,7 @@ internal sealed class ManagedToolRun
     private static ReadOnlyCollection<T> Snapshot<T>(IEnumerable<T> values) =>
         Array.AsReadOnly(values.ToArray());
 
-    private string ExceptionDetail(Exception exception)
+    private string Describe(Exception exception)
     {
         string message;
         try
@@ -475,8 +458,9 @@ internal sealed class ManagedToolRun
                       + $"reading it threw {unreadable.GetType().Name}.";
         }
 
-        return _plan.CreateDiagnosticPreview(
+        var detail = _plan.CreateDiagnosticPreview(
             string.IsNullOrWhiteSpace(message) ? "The exception supplied no message." : message);
+        return $"{exception.GetType().Name}: {detail}";
     }
 
     // Carries a failed result out of whichever step failed; RunAsync returns it.

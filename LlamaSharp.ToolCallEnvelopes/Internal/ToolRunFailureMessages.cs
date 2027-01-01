@@ -14,40 +14,29 @@ internal static class ToolRunFailureMessages
         + "with root rule 'root'; then change the model, add bounded backpressure, or increase "
         + "MaxAttemptsPerTurn only when the host can afford another inference.";
 
-    internal static string Inference(
-        RunPosition position,
-        Exception exception,
-        string exceptionDetail) =>
+    internal static string Inference(RunPosition position, string exception) =>
         $"The model executor failed at {position} while producing a response "
-        + $"({exception.GetType().Name}: {exceptionDetail}). "
+        + $"({exception}). "
         + "No call from this attempt was dispatched. Verify that InferAsync applies the turn's "
         + "native prompt and grammar, yields only newly generated non-null text, and disposes "
         + "its stream cleanly; then repair the adapter, retry with backpressure, or replace the "
         + "model session.";
 
-    internal static string CancellingAlsoFailed(Exception exception, string exceptionDetail) =>
-        $" Cancelling its inference then also failed ({exception.GetType().Name}: {exceptionDetail}).";
+    internal static string CancellingAlsoFailed(string exception) =>
+        $" Cancelling its inference then also failed ({exception}).";
 
-    internal static string ClosingAlsoFailed(Exception exception, string exceptionDetail) =>
-        $" Closing its stream then also failed ({exception.GetType().Name}: {exceptionDetail}).";
+    internal static string ClosingAlsoFailed(string exception) =>
+        $" Closing its stream then also failed ({exception}).";
 
-    internal static string Observer(
-        RunPosition position,
-        ToolRunEvent update,
-        Exception exception,
-        string exceptionDetail) =>
-        $"ToolRunOptions.Observer threw {exception.GetType().Name}: {exceptionDetail} while "
+    internal static string Observer(RunPosition position, ToolRunEvent update, string exception) =>
+        $"ToolRunOptions.Observer threw {exception} while "
         + "handling "
         + $"{update.GetType().Name} at {position}. The managed pipeline stopped before emitting another event "
         + "or starting another action. Fix or remove the observer and keep required control "
         + "flow in the dispatcher or in manual orchestration.";
 
-    internal static string ToolExecution(
-        RunPosition position,
-        ToolCall call,
-        Exception exception,
-        string exceptionDetail) =>
-        $"The dispatcher threw {exception.GetType().Name}: {exceptionDetail} while executing "
+    internal static string ToolExecution(RunPosition position, ToolCall call, string exception) =>
+        $"The dispatcher threw {exception} while executing "
         + "validated call "
         + $"{call.Index} for tool '{call.Name}' at {position}. Later calls in the same batch were not started. Repair the "
         + "tool implementation, add bounded retry or backpressure around transient failures, "
