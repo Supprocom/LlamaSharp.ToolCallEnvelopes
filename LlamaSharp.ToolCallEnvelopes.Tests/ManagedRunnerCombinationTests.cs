@@ -30,32 +30,20 @@ public sealed class ManagedRunnerCombinationTests
             AddAttempt(outputs, FinalOutput(allowRefusal), maxAttempts);
 
         var executor = new QueueExecutor(outputs.ToArray());
-        var dispatchCount = 0;
-        var plan = TestCatalog.Plan(allowRefusal: allowRefusal);
-        ToolDispatcher dispatch = (_, _) =>
-        {
-            dispatchCount++;
-            return ValueTask.FromResult("{}");
-        };
-        var options = new ToolRunOptions
-        {
-            InitialChoice = initial,
-            FollowUpChoice = followUp,
-            MaxAttemptsPerTurn = maxAttempts,
-            MaxModelTurns = maxTurns,
-        };
         var probe = new ManagedRunProbe(executor)
         {
-            Plan = plan,
-            Dispatch = dispatch,
-            Options = options,
+            Plan = TestCatalog.Plan(allowRefusal: allowRefusal),
+            Options = new()
+            {
+                InitialChoice = initial,
+                FollowUpChoice = followUp,
+                MaxAttemptsPerTurn = maxAttempts,
+                MaxModelTurns = maxTurns,
+            },
+            Observes = observe,
         };
 
-        // The probe always has an observer, so the run without one calls the runner itself.
-        var result = observe
-            ? await probe.RunAsync()
-            : await ToolEnvelopeRunner.RunAsync(
-                executor, plan, "Policy.", [ToolMessage.User("Request.")], dispatch, options);
+        var result = await probe.RunAsync();
         var events = probe.Events;
 
         if (requestsTool && !reachesFollowUp)
@@ -73,7 +61,7 @@ public sealed class ManagedRunnerCombinationTests
         }
 
         result.Executions.Should().HaveCount(requestsTool ? 1 : 0);
-        dispatchCount.Should().Be(requestsTool ? 1 : 0);
+        probe.Dispatched.Count.Should().Be(requestsTool ? 1 : 0);
         executor.CallCount.Should().Be(semanticTurns * maxAttempts);
 
         var expectedChoices = Enumerable.Repeat(initial, maxAttempts).ToList();
