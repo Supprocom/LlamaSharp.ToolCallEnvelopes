@@ -14,6 +14,9 @@ internal sealed class GrammarBuilder(
     // The shortest negative decimal that the number rules write.
     internal const string ShortestNegativeDecimal = "-0.0";
 
+    // What stands between two members of an object or a list.
+    private const string Comma = " gap \",\" gap ";
+
     private readonly List<(string Name, string Body)> _rules = [];
     private readonly Dictionary<(int ToolIndex, int NodeId), string> _schemaRules = [];
     private readonly Dictionary<string, string> _nameRules = new(StringComparer.Ordinal);
@@ -33,25 +36,22 @@ internal sealed class GrammarBuilder(
     {
         var rootAlternatives = new List<string>();
         var allowsAssistant = choice.Kind is ToolChoiceKind.Auto or ToolChoiceKind.None;
-        var selectedTools = SelectTools();
+        var selectedTools = tools
+            .Select((tool, index) => (Index: index, Tool: tool))
+            .Where(item => choice.Kind != ToolChoiceKind.None
+                && (choice.Kind != ToolChoiceKind.Named
+                    || string.Equals(
+                        item.Tool.Definition.Name, choice.ToolName, StringComparison.Ordinal)))
+            .ToArray();
 
         if (allowsAssistant)
         {
             rootAlternatives.Add("assistant-message");
-            _usesJsonCharacter = true;
-            AddRule(
-                "assistant-message",
-                $"{Terminal("{")} gap {Terminal("\"text\"")} gap {Terminal(":")} gap "
-                + $"assistant-text gap {Terminal("}")}");
-            AddRule(
-                "assistant-text",
-                QuotedString(
-                    1,
-                    options.Limits.MaxFinalTextCharacters,
-                    "assistant-character"));
+            AddReply(
+                "assistant-message", "text", "assistant", options.Limits.MaxFinalTextCharacters);
         }
 
-        if (selectedTools.Count > 0)
+        if (selectedTools.Length > 0)
         {
             rootAlternatives.Add("tool-request");
             AddToolRequest(selectedTools);
@@ -60,17 +60,7 @@ internal sealed class GrammarBuilder(
         if (allowsAssistant && options.AllowRefusal)
         {
             rootAlternatives.Add("refusal");
-            _usesJsonCharacter = true;
-            AddRule(
-                "refusal",
-                $"{Terminal("{")} gap {Terminal("\"refusal\"")} gap {Terminal(":")} gap "
-                + $"refusal-text gap {Terminal("}")}");
-            AddRule(
-                "refusal-text",
-                QuotedString(
-                    1,
-                    options.Limits.MaxRefusalCharacters,
-                    "refusal-character"));
+            AddReply("refusal", "refusal", "refusal", options.Limits.MaxRefusalCharacters);
         }
 
         AddSharedRules();
@@ -85,101 +75,71 @@ internal sealed class GrammarBuilder(
             output.Append(
                 "json-char ::= [^\"\\\\\\x00-\\x1F] "
                 + "| \"\\\\\" ( \"\\\"\" | \"\\\\\" | \"/\" | \"b\" | \"f\" | \"n\" | \"r\" | \"t\" ) "
-                + "| unicode-bmp | unicode-pair\n");
-            output.Append(
-                "unicode-bmp ::= \"\\\\\" \"u\" "
+                + "| unicode-bmp | unicode-pair\n"
+                + "unicode-bmp ::= \"\\\\\" \"u\" "
                 + "( [0-9a-cA-C] hex hex hex | [dD] [0-7] hex hex "
-                + "| [e-fE-F] hex hex hex )\n");
-            output.Append(
-                "unicode-pair ::= \"\\\\\" \"u\" [dD] [89aAbB] hex hex "
-                + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex\n");
-            output.Append("hex ::= [0-9a-fA-F]\n");
+                + "| [e-fE-F] hex hex hex )\n"
+                + "unicode-pair ::= \"\\\\\" \"u\" [dD] [89aAbB] hex hex "
+                + "\"\\\\\" \"u\" [dD] [c-fC-F] hex hex\n"
+                + "hex ::= [0-9a-fA-F]\n");
         }
 
         output.Append("gap ::= [ \\t]?\n");
         return output.ToString();
     }
 
+    // A reply that is one object holding one text.
+    private void AddReply(string rule, string key, string prefix, int maximum)
+    {
+        AddRule(rule, Braces(Field(Terminal($"\"{key}\""), $"{prefix}-text")));
+        AddRule($"{prefix}-text", QuotedString(1, maximum, $"{prefix}-character"));
+    }
+
     private void AddSharedRules()
     {
+        var maximum = options.Limits.MaxGeneratedNumberCharacters;
         if (_usesInteger || _usesNumber)
         {
-            var maximum = options.Limits.MaxGeneratedNumberCharacters;
-            AddRule(
-                "integer-value",
-                UnsignedInteger(maximum, withLargest: true, "positive-integer-digit")
-                + " | "
-                + Terminal("-")
-                + " ( "
-                + UnsignedInteger(maximum - 1, withLargest: true, "negative-integer-digit")
-                + " )");
+            var positive = UnsignedInteger(maximum, withLargest: true, "positive-integer-digit");
+            var negative =
+                UnsignedInteger(maximum - 1, withLargest: true, "negative-integer-digit");
+            AddRule("integer-value", $"{positive} | {Terminal("-")} ( {negative} )");
         }
 
         if (_usesNumber)
         {
-            AddRule(
-                "number-value",
-                "integer-value | "
-                + Decimal(
-                    negative: false,
-                    options.Limits.MaxGeneratedNumberCharacters,
-                    "positive-decimal")
-                + " | "
-                + Decimal(
-                    negative: true,
-                    options.Limits.MaxGeneratedNumberCharacters,
-                    "negative-decimal"));
+            var positive = Decimal(negative: false, maximum, "positive-decimal");
+            var negative = Decimal(negative: true, maximum, "negative-decimal");
+            AddRule("number-value", $"integer-value | {positive} | {negative}");
         }
     }
 
-    private IReadOnlyList<(int Index, CompiledTool Tool)> SelectTools()
+    private void AddToolRequest(IReadOnlyList<(int Index, CompiledTool Tool)> selected)
     {
-        if (choice.Kind == ToolChoiceKind.None)
-            return [];
-
-        if (choice.Kind == ToolChoiceKind.Named)
-        {
-            return tools
-                .Select((tool, index) => (Index: index, Tool: tool))
-                .Where(item => string.Equals(
-                    item.Tool.Definition.Name,
-                    choice.ToolName,
-                    StringComparison.Ordinal))
-                .ToArray();
-        }
-
-        return tools.Select((tool, index) => (Index: index, Tool: tool)).ToArray();
-    }
-
-    private void AddToolRequest(IReadOnlyList<(int Index, CompiledTool Tool)> tools)
-    {
-        var callRules = new List<string>(tools.Count);
-        foreach (var (toolIndex, tool) in tools)
+        var callRules = new List<string>(selected.Count);
+        foreach (var (toolIndex, tool) in selected)
         {
             var argumentsRule = EnsureSchemaRule(toolIndex, tool.Arguments);
             var callRule = $"tool-call-{toolIndex}";
             callRules.Add(callRule);
+            var name = Terminal(CanonicalJson.SerializeString(tool.Definition.Name));
             AddRule(
                 callRule,
-                $"{Terminal("{")} gap {Terminal("\"name\"")} gap {Terminal(":")} gap "
-                + $"{Terminal(CanonicalJson.SerializeString(tool.Definition.Name))} gap "
-                + $"{Terminal(",")} gap {Terminal("\"arguments\"")} gap {Terminal(":")} gap "
-                + $"{argumentsRule} gap {Terminal("}")}");
+                Braces(
+                    Field(Terminal("\"name\""), name)
+                    + Comma
+                    + Field(Terminal("\"arguments\""), argumentsRule)));
         }
 
         AddRule("tool-call", string.Join(" | ", callRules));
 
         var repeat = BoundedRepetition(
-            $"( gap {Terminal(",")} gap tool-call )",
+            $"({Comma}tool-call )",
             0,
             options.MaxCallsPerTurn - 1,
             "additional-tool-call");
-        AddRule(
-            "tool-request",
-            $"{Terminal("{")} gap {Terminal("\"tool_calls\"")} gap {Terminal(":")} gap "
-            + $"{Terminal("[")} gap tool-call"
-            + (repeat.Length == 0 ? string.Empty : $" {repeat}")
-            + $" gap {Terminal("]")} gap {Terminal("}")}");
+        var calls = repeat.Length == 0 ? "tool-call" : $"tool-call {repeat}";
+        AddRule("tool-request", Braces(Field(Terminal("\"tool_calls\""), Brackets(calls))));
     }
 
     private string EnsureSchemaRuleOnFreshStack(int toolIndex, SchemaNode schema) =>
@@ -209,9 +169,12 @@ internal sealed class GrammarBuilder(
                 {
                     SchemaKind.Object => BuildObject(toolIndex, schema),
                     SchemaKind.Array => BuildArray(toolIndex, schema),
-                    SchemaKind.String => BuildString(toolIndex, schema),
-                    SchemaKind.Integer => UseInteger(),
-                    SchemaKind.Number => UseNumber(),
+                    SchemaKind.String => QuotedString(
+                        schema.MinimumLength,
+                        schema.MaximumLength,
+                        $"t{toolIndex}-schema-{schema.Id}-character"),
+                    SchemaKind.Integer => Use(ref _usesInteger, "integer-value"),
+                    SchemaKind.Number => Use(ref _usesNumber, "number-value"),
                     SchemaKind.Boolean => $"{Terminal("true")} | {Terminal("false")}",
                     SchemaKind.Null => Terminal("null"),
                     _ => throw new InvalidOperationException(
@@ -235,31 +198,13 @@ internal sealed class GrammarBuilder(
         var required = schema.Properties.Where(property => property.IsRequired).ToArray();
         var optional = schema.Properties.Where(property => !property.IsRequired).ToArray();
 
-        if (required.Length > 0)
-        {
-            var body = new StringBuilder();
-            body.Append(Terminal("{")).Append(" gap ");
-            for (var index = 0; index < required.Length; index++)
-            {
-                if (index > 0)
-                    body.Append(" gap ").Append(Terminal(",")).Append(" gap ");
-                body.Append(Property(toolIndex, required[index]));
-            }
+        if (required.Length == 0)
+            return BuildOptionalObject(toolIndex, schema.Id, optional);
 
-            foreach (var property in optional)
-            {
-                body.Append(" ( gap ")
-                    .Append(Terminal(","))
-                    .Append(" gap ")
-                    .Append(Property(toolIndex, property))
-                    .Append(" )?");
-            }
-
-            body.Append(" gap ").Append(Terminal("}"));
-            return body.ToString();
-        }
-
-        return BuildOptionalObject(toolIndex, schema.Id, optional);
+        return Braces(
+            string.Join(Comma, required.Select(property => Property(toolIndex, property)))
+            + string.Concat(optional.Select(
+                property => $" ({Comma}{Property(toolIndex, property)} )?")));
     }
 
     // Each property that may come first is followed by runs of the later ones. A run of two,
@@ -268,9 +213,7 @@ internal sealed class GrammarBuilder(
     // refuses rules that are chained more than 256 levels deep.
     private string BuildOptionalObject(int toolIndex, int nodeId, SchemaProperty[] optional)
     {
-        var written = new string[optional.Length];
-        for (var index = 0; index < optional.Length; index++)
-            written[index] = Property(toolIndex, optional[index]);
+        var written = optional.Select(property => Property(toolIndex, property)).ToArray();
 
         // UGG override: UGG7001
         // Why: shared runs are two, four, eight and so on properties long; a single property needs no run.
@@ -283,8 +226,7 @@ internal sealed class GrammarBuilder(
         var alternatives = new List<string> { $"{Terminal("{")} gap {Terminal("}")}" };
         for (var first = 0; first < written.Length; first++)
         {
-            var body = new StringBuilder();
-            body.Append(Terminal("{")).Append(" gap ").Append(written[first]);
+            var body = new StringBuilder(written[first]);
             var length = 1;
             for (var next = first + 1; next < written.Length; next += length)
             {
@@ -297,8 +239,7 @@ internal sealed class GrammarBuilder(
                 body.Append(' ').Append(Run(next, length));
             }
 
-            body.Append(" gap ").Append(Terminal("}"));
-            alternatives.Add(body.ToString());
+            alternatives.Add(Braces(body.ToString()));
         }
 
         return string.Join(" | ", alternatives);
@@ -308,50 +249,43 @@ internal sealed class GrammarBuilder(
         // UGG override: UGG7001
         // Why: a run of one property is written in place; only longer runs have rules of their own.
         string Run(int start, int length) => length == 1
-            ? $"( gap {Terminal(",")} gap {written[start]} )?"
+            ? $"({Comma}{written[start]} )?"
             : $"t{toolIndex}-schema-{nodeId}-run-{start}-{length}";
     }
 
     private string BuildArray(int toolIndex, SchemaNode schema)
     {
         var itemRule = EnsureSchemaRule(toolIndex, schema.ItemSchema);
+        var empty = $"{Terminal("[")} gap {Terminal("]")}";
         if (schema.MaximumItems == 0)
-            return $"{Terminal("[")} gap {Terminal("]")}";
+            return empty;
 
-        var nonEmpty = new StringBuilder()
-            .Append(Terminal("["))
-            .Append(" gap ")
-            .Append(itemRule);
+        var items = itemRule;
         var minimumTail = Math.Max(0, schema.MinimumItems - 1);
         var maximumTail = schema.MaximumItems - 1;
         if (maximumTail > 0)
         {
             var additionalItems = BoundedRepetition(
-                $"( gap {Terminal(",")} gap {itemRule} )",
+                $"({Comma}{itemRule} )",
                 minimumTail,
                 maximumTail,
                 $"t{toolIndex}-schema-{schema.Id}-additional-item");
-            nonEmpty.Append(' ').Append(additionalItems);
+            items += $" {additionalItems}";
         }
 
-        nonEmpty.Append(" gap ").Append(Terminal("]"));
-        return schema.MinimumItems == 0
-            ? $"{Terminal("[")} gap {Terminal("]")} | {nonEmpty}"
-            : nonEmpty.ToString();
-    }
-
-    private string BuildString(int toolIndex, SchemaNode schema)
-    {
-        _usesJsonCharacter = true;
-        return QuotedString(
-            schema.MinimumLength,
-            schema.MaximumLength,
-            $"t{toolIndex}-schema-{schema.Id}-character");
+        return schema.MinimumItems == 0 ? $"{empty} | {Brackets(items)}" : Brackets(items);
     }
 
     private string Property(int toolIndex, SchemaProperty property) =>
-        $"{PropertyName(property.Name)} gap {Terminal(":")} gap "
-        + EnsureSchemaRule(toolIndex, property.Schema);
+        Field(PropertyName(property.Name), EnsureSchemaRule(toolIndex, property.Schema));
+
+    private static string Field(string name, string value) =>
+        $"{name} gap {Terminal(":")} gap {value}";
+
+    private static string Braces(string inner) => $"{Terminal("{")} gap {inner} gap {Terminal("}")}";
+
+    private static string Brackets(string inner) =>
+        $"{Terminal("[")} gap {inner} gap {Terminal("]")}";
 
     // An object writes a name in many places, so a name with choices gets a rule of its own.
     private string PropertyName(string name)
@@ -371,22 +305,18 @@ internal sealed class GrammarBuilder(
         return rule;
     }
 
-    private string UseInteger()
+    // Says that a shared rule is needed, and gives its name.
+    private static string Use(ref bool used, string rule)
     {
-        _usesInteger = true;
-        return "integer-value";
-    }
-
-    private string UseNumber()
-    {
-        _usesNumber = true;
-        return "number-value";
+        used = true;
+        return rule;
     }
 
     private void AddRule(string name, string body) => _rules.Add((name, body));
 
     private string QuotedString(int minimum, int maximum, string rulePrefix)
     {
+        _usesJsonCharacter = true;
         if (maximum == 0)
             return Terminal("\"\"");
 
@@ -609,16 +539,6 @@ internal sealed class GrammarBuilder(
         return parts;
     }
 
-    private static string Terminal(string value)
-    {
-        var builder = new StringBuilder(value.Length + 2).Append('"');
-        foreach (var character in value)
-        {
-            if (character is '"' or '\\')
-                builder.Append('\\');
-            builder.Append(character);
-        }
-
-        return builder.Append('"').ToString();
-    }
+    private static string Terminal(string value) =>
+        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 }
