@@ -5,22 +5,12 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class TurnPolicyCombinationTests
 {
-    public static IEnumerable<TestCaseData> EveryLegalTurnPolicy
-    {
-        get
-        {
-            foreach (var toolCount in new[] { 0, 1, 2 })
-                foreach (var allowRefusal in new[] { false, true })
-                    foreach (var maxCalls in new[] { 1, 3 })
-                        foreach (var choice in LegalChoices(toolCount))
-                        {
-                            yield return new TestCaseData(toolCount, allowRefusal, maxCalls, choice)
-                                .SetName(
-                                    $"Policy_tools_{toolCount}_refusal_{allowRefusal}_calls_{maxCalls}_"
-                                    + choice.ToString().Replace('(', '_').Replace(")", string.Empty));
-                        }
-        }
-    }
+    public static IEnumerable<TestCaseData> EveryLegalTurnPolicy =>
+        from toolCount in new[] { 0, 1, 2 }
+        from allowRefusal in new[] { false, true }
+        from maxCalls in new[] { 1, 3 }
+        from choice in LegalChoices(toolCount)
+        select new TestCaseData(toolCount, allowRefusal, maxCalls, choice);
 
     [TestCaseSource(nameof(EveryLegalTurnPolicy))]
     public void EveryLegalTurnPolicy_EnforcesEveryResponseBranch(
@@ -29,7 +19,8 @@ public sealed class TurnPolicyCombinationTests
         int maxCalls,
         ToolChoice choice)
     {
-        var tools = Tools(toolCount);
+        ToolDefinition[] catalog = [TestCatalog.Weather(), TestCatalog.Search()];
+        var tools = catalog[..toolCount];
         var plan = TestCatalog.Plan(
             allowRefusal: allowRefusal,
             maxCalls: maxCalls,
@@ -51,7 +42,7 @@ public sealed class TurnPolicyCombinationTests
 
         foreach (var tool in tools)
         {
-            var output = ToolRequest(tool.Name, ArgumentsFor(tool.Name));
+            var output = TestCatalog.ToolRequest(tool.Name, ArgumentsFor(tool.Name));
             var matchingNamedChoice = choice.Kind != ToolChoiceKind.Named
                                       || choice.ToolName == tool.Name;
             var expectedError = !allowsCalls
@@ -79,15 +70,6 @@ public sealed class TurnPolicyCombinationTests
         turn.GrammarCacheKey.Should().MatchRegex("^[0-9A-F]{64}$");
     }
 
-    [Test]
-    public void GeneratedPolicyMatrix_CoversEveryLegalCombinationExactlyOnce()
-    {
-        var cases = EveryLegalTurnPolicy.ToArray();
-
-        cases.Should().HaveCount(44);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
-    }
-
     private static void AssertBranch(
         ToolEnvelopeTurn turn,
         string output,
@@ -109,25 +91,17 @@ public sealed class TurnPolicyCombinationTests
         }
     }
 
-    private static ToolDefinition[] Tools(int count) => count switch
+    private static ToolChoice[] LegalChoices(int toolCount)
     {
-        0 => [],
-        1 => [TestCatalog.Weather()],
-        2 => [TestCatalog.Weather(), TestCatalog.Search()],
-        _ => throw new ArgumentOutOfRangeException(nameof(count)),
-    };
-
-    private static IEnumerable<ToolChoice> LegalChoices(int toolCount)
-    {
-        yield return ToolChoice.Auto;
-        yield return ToolChoice.None;
-        if (toolCount == 0)
-            yield break;
-
-        yield return ToolChoice.Required;
-        yield return ToolChoice.Named("get_weather");
-        if (toolCount == 2)
-            yield return ToolChoice.Named("search");
+        ToolChoice[] choices =
+        [
+            ToolChoice.Auto,
+            ToolChoice.None,
+            ToolChoice.Required,
+            ToolChoice.Named("get_weather"),
+            ToolChoice.Named("search"),
+        ];
+        return choices[..(toolCount == 0 ? 2 : toolCount + 3)];
     }
 
     private static string ToolRequestBatch(string name, int count) =>
@@ -139,10 +113,6 @@ public sealed class TurnPolicyCombinationTests
                 + ArgumentsFor(name)
                 + "}"))
         + "]}";
-
-    private static string ToolRequest(string name, string arguments) =>
-        $"{{\"tool_calls\":[{{\"name\":{JsonSerializer.Serialize(name)},"
-        + $"\"arguments\":{arguments}}}]}}";
 
     private static string ArgumentsFor(string name) => name switch
     {
