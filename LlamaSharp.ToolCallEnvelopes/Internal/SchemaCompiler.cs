@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Unicode;
+using static LlamaSharp.ToolCallEnvelopes.ToolEnvelopePlanDiagnosticCode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -38,24 +39,22 @@ internal sealed class SchemaCompiler
         if (root is not null && root.Kind != SchemaKind.Object)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.NonObjectSchema,
-                "Tool arguments must declare type object at the schema root.",
+                NonObjectSchema, "Tool arguments must declare type object at the schema root.",
                 "/type");
         }
         else if (root?.AllowsNull == true)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+                InvalidSchema,
                 "Tool arguments are always an object, so the schema root cannot allow null. "
                 + "Declare type object only. For a schema from JsonSchemaExporter, set "
-                + "TreatNullObliviousAsNonNullable = true in JsonSchemaExporterOptions.",
-                "/type");
+                + "TreatNullObliviousAsNonNullable = true in JsonSchemaExporterOptions.", "/type");
         }
 
         if (_nextNodeId > Limits.MaxSchemaRules)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.TooManySchemaRules,
+                TooManySchemaRules,
                 $"The schema needs {_nextNodeId} rules; the plan limit is {Limits.MaxSchemaRules}.",
                 string.Empty);
         }
@@ -77,36 +76,21 @@ internal sealed class SchemaCompiler
         if (_compiledByPointer.TryGetValue(pointer, out var existing))
         {
             var deepestUse = depth + existing.InstanceDepth - 1;
-            if (deepestUse > Limits.MaxSchemaDepth)
-            {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.SchemaTooDeep,
-                    $"The schema exceeds the maximum depth of {Limits.MaxSchemaDepth}.",
-                    pointer);
+            if (IsTooDeep(deepestUse, pointer))
                 return null;
-            }
 
             _maximumDepth = Math.Max(_maximumDepth, deepestUse);
             return existing;
         }
 
-        if (depth > Limits.MaxSchemaDepth)
-        {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.SchemaTooDeep,
-                $"The schema exceeds the maximum depth of {Limits.MaxSchemaDepth}.",
-                pointer);
+        if (IsTooDeep(depth, pointer))
             return null;
-        }
 
         _maximumDepth = Math.Max(_maximumDepth, depth);
 
         if (schema.ValueKind != JsonValueKind.Object)
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "Each schema node must be a JSON object.",
-                pointer);
+            _context.Add(InvalidSchema, "Each schema node must be a JSON object.", pointer);
             return null;
         }
 
@@ -117,10 +101,7 @@ internal sealed class SchemaCompiler
             _keywords.ValidateDialect(dialect, pointer);
         if (!_activePointers.Add(pointer))
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.CircularReference,
-                "Recursive schemas are not supported.",
-                pointer);
+            _context.Add(CircularReference, "Recursive schemas are not supported.", pointer);
             return null;
         }
 
@@ -139,27 +120,20 @@ internal sealed class SchemaCompiler
 
             _keywords.ValidateKeywords(schema.EnumerateObject(), kind, pointer);
             var description = _keywords.ReadDescription(schema, pointer);
-            var supportsLiterals = kind is not (SchemaKind.Object or SchemaKind.Array);
-            var enumeration = supportsLiterals
-                ? _keywords.ReadEnumeration(schema, kind, allowsNull, pointer)
-                : Array.Empty<JsonElement>();
-            var constant = supportsLiterals
-                ? _keywords.ReadConstant(schema, kind, allowsNull, pointer)
-                : null;
-            if (supportsLiterals)
-                _keywords.ValidateConstantAgainstEnumeration(constant, enumeration, pointer);
-
-            var id = _nextNodeId++;
-            if (kind == SchemaKind.Array)
+            IReadOnlyList<JsonElement> enumeration = [];
+            JsonElement? constant = null;
+            if (kind is not (SchemaKind.Object or SchemaKind.Array))
             {
-                var array = CompileArray(schema, pointer, depth, id, description);
-                return array is null ? null : Keep(array, allowsNull, pointer);
+                enumeration = _keywords.ReadEnumeration(schema, kind, allowsNull, pointer);
+                constant = _keywords.ReadConstant(schema, kind, allowsNull, pointer);
+                _keywords.ValidateConstantAgainstEnumeration(constant, enumeration, pointer);
             }
 
-            SchemaNode node = kind switch
+            var id = _nextNodeId++;
+            var node = kind switch
             {
-                SchemaKind.Object => CompileObject(
-                    schema, pointer, depth, id, description),
+                SchemaKind.Array => CompileArray(schema, pointer, depth, id, description),
+                SchemaKind.Object => CompileObject(schema, pointer, depth, id, description),
                 SchemaKind.String => CompileString(
                     schema, pointer, id, description, enumeration, constant, allowsNull),
                 SchemaKind.Integer or SchemaKind.Number => CompileNumber(
@@ -180,12 +154,27 @@ internal sealed class SchemaCompiler
                     + "maintainer."),
             };
 
-            return Keep(node, allowsNull, pointer);
+            return node is null ? null : Keep(node, allowsNull, pointer);
         }
         finally
         {
             _activePointers.Remove(pointer);
         }
+    }
+
+    // True, and reported, when the level is past the limit.
+    private bool IsTooDeep(int level, string pointer, bool atReference = false)
+    {
+        if (level <= Limits.MaxSchemaDepth)
+            return false;
+
+        var (subject, use, at) = atReference
+            ? ("referenced schema", " at this use", JsonPointers.Property(pointer, "$ref"))
+            : ("schema", string.Empty, pointer);
+        _context.Add(
+            SchemaTooDeep,
+            $"The {subject} exceeds the maximum depth of {Limits.MaxSchemaDepth}{use}.", at);
+        return true;
     }
 
     private SchemaNode Keep(SchemaNode node, bool allowsNull, string pointer)
@@ -207,7 +196,7 @@ internal sealed class SchemaCompiler
         if (definitions.ValueKind != JsonValueKind.Object)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+                InvalidSchema,
                 "The $defs field must be a JSON object whose properties are complete schemas.",
                 definitionsPointer);
             return;
@@ -239,39 +228,33 @@ internal sealed class SchemaCompiler
         if (referenceText?.StartsWith('#') != true)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.UnknownReference,
-                "Only local JSON Pointer references beginning with # are supported.",
-                JsonPointers.Property(pointer, "$ref"));
+                UnknownReference,
+                "Only local JSON Pointer references beginning with # are supported.", pointer,
+                "$ref");
             return null;
         }
 
         if (!TryResolveReference(referenceText, out var target, out var targetPointer))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.UnknownReference,
-                $"The local reference '{referenceText}' does not resolve.",
-                JsonPointers.Property(pointer, "$ref"));
+                UnknownReference, $"The local reference '{referenceText}' does not resolve.",
+                pointer, "$ref");
             return null;
         }
 
         if (_activePointers.Contains(targetPointer))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.CircularReference,
-                $"The local reference '{referenceText}' is recursive.",
-                JsonPointers.Property(pointer, "$ref"));
+                CircularReference, $"The local reference '{referenceText}' is recursive.", pointer,
+                "$ref");
             return null;
         }
 
         // UGG override: UGG7001
         // Why: the referenced schema's first level is the level of the reference, so it counts once.
         if (_compiledByPointer.TryGetValue(targetPointer, out var compiled)
-            && depth + compiled.InstanceDepth - 1 > Limits.MaxSchemaDepth)
+            && IsTooDeep(depth + compiled.InstanceDepth - 1, pointer, atReference: true))
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.SchemaTooDeep,
-                $"The referenced schema exceeds the maximum depth of {Limits.MaxSchemaDepth} at this use.",
-                JsonPointers.Property(pointer, "$ref"));
             return null;
         }
 
@@ -293,74 +276,11 @@ internal sealed class SchemaCompiler
             || additional.ValueKind != JsonValueKind.False)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.OpenObject,
-                "Every object schema must set additionalProperties to false.",
-                JsonPointers.Property(pointer, "additionalProperties"));
+                OpenObject, "Every object schema must set additionalProperties to false.", pointer,
+                "additionalProperties");
         }
 
-        var requiredNames = _keywords.ReadRequiredNames(schema, pointer);
-        var properties = new List<SchemaProperty>();
-
-        if (schema.TryGetProperty("properties", out var propertySchemas))
-        {
-            if (propertySchemas.ValueKind != JsonValueKind.Object)
-            {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                    "Object properties must be a JSON object.",
-                    JsonPointers.Property(pointer, "properties"));
-            }
-            else
-            {
-                _keywords.CheckUniqueProperties(
-                    propertySchemas.EnumerateObject(),
-                    JsonPointers.Property(pointer, "properties"));
-                var entries = propertySchemas.EnumerateObject().ToArray();
-                if (entries.Length > Limits.MaxPropertiesPerObject)
-                {
-                    _context.Add(
-                        ToolEnvelopePlanDiagnosticCode.TooManyProperties,
-                        $"The object has {entries.Length} properties; the plan limit is "
-                        + $"{Limits.MaxPropertiesPerObject}.",
-                        JsonPointers.Property(pointer, "properties"));
-                }
-
-                var knownNames = new HashSet<string>(entries.Select(entry => entry.Name), StringComparer.Ordinal);
-                foreach (var requiredName in requiredNames)
-                {
-                    if (!knownNames.Contains(requiredName))
-                    {
-                        _context.Add(
-                            ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                            $"Required property '{requiredName}' is not declared in properties.",
-                            JsonPointers.Property(pointer, "required"));
-                    }
-                }
-
-                foreach (var entry in entries)
-                {
-                    var propertyPointer = JsonPointers.Property(
-                        JsonPointers.Property(pointer, "properties"),
-                        entry.Name);
-                    var child = CompileNode(entry.Value, propertyPointer, depth + 1);
-                    if (child is not null)
-                    {
-                        properties.Add(new SchemaProperty(
-                            entry.Name,
-                            child,
-                            requiredNames.Contains(entry.Name)));
-                    }
-                }
-            }
-        }
-        else if (requiredNames.Count > 0)
-        {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                "A schema with required names must declare properties.",
-                JsonPointers.Property(pointer, "required"));
-        }
-
+        var properties = CompileProperties(schema, pointer, depth);
         return new SchemaNode
         {
             Id = id,
@@ -374,6 +294,68 @@ internal sealed class SchemaCompiler
     }
 
     [UnnecessaryGuardGuard.GuardBoundary]
+    private List<SchemaProperty> CompileProperties(JsonElement schema, string pointer, int depth)
+    {
+        var requiredNames = _keywords.ReadRequiredNames(schema, pointer);
+        var properties = new List<SchemaProperty>();
+        if (!schema.TryGetProperty("properties", out var propertySchemas))
+        {
+            if (requiredNames.Count > 0)
+            {
+                _context.Add(
+                    InvalidRequiredProperty,
+                    "A schema with required names must declare properties.", pointer, "required");
+            }
+
+            return properties;
+        }
+
+        var propertiesPointer = JsonPointers.Property(pointer, "properties");
+        if (propertySchemas.ValueKind != JsonValueKind.Object)
+        {
+            _context.Add(
+                InvalidSchema, "Object properties must be a JSON object.", propertiesPointer);
+            return properties;
+        }
+
+        _keywords.CheckUniqueProperties(propertySchemas.EnumerateObject(), propertiesPointer);
+        var entries = propertySchemas.EnumerateObject().ToArray();
+        if (entries.Length > Limits.MaxPropertiesPerObject)
+        {
+            _context.Add(
+                TooManyProperties, $"The object has {entries.Length} properties; the plan limit is "
+                + $"{Limits.MaxPropertiesPerObject}.", propertiesPointer);
+        }
+
+        var knownNames = new HashSet<string>(
+            entries.Select(entry => entry.Name),
+            StringComparer.Ordinal);
+        foreach (var requiredName in requiredNames)
+        {
+            if (!knownNames.Contains(requiredName))
+            {
+                _context.Add(
+                    InvalidRequiredProperty,
+                    $"Required property '{requiredName}' is not declared in properties.", pointer,
+                    "required");
+            }
+        }
+
+        foreach (var entry in entries)
+        {
+            var propertyPointer = JsonPointers.Property(propertiesPointer, entry.Name);
+            var child = CompileNode(entry.Value, propertyPointer, depth + 1);
+            if (child is not null)
+            {
+                var isRequired = requiredNames.Contains(entry.Name);
+                properties.Add(new SchemaProperty(entry.Name, child, isRequired));
+            }
+        }
+
+        return properties;
+    }
+
+    [UnnecessaryGuardGuard.GuardBoundary]
     private SchemaNode? CompileArray(
         JsonElement schema,
         string pointer,
@@ -384,25 +366,19 @@ internal sealed class SchemaCompiler
         if (!schema.TryGetProperty("items", out var items))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "An array schema must declare one item schema.",
-                JsonPointers.Property(pointer, "items"));
+                InvalidSchema, "An array schema must declare one item schema.", pointer, "items");
             return null;
         }
 
         var minimum = _keywords.ReadNonNegativeInteger(schema, "minItems", pointer, 0);
         var declaredMaximum = _keywords.ReadNonNegativeInteger(
-            schema,
-            "maxItems",
-            pointer,
-            Limits.MaxGeneratedArrayItems);
+            schema, "maxItems", pointer, Limits.MaxGeneratedArrayItems);
         var maximum = Math.Min(declaredMaximum, Limits.MaxGeneratedArrayItems);
         if (minimum > maximum)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"Array minItems {minimum} exceeds its effective maximum {maximum}.",
-                pointer);
+                InvalidConstraint,
+                $"Array minItems {minimum} exceeds its effective maximum {maximum}.", pointer);
         }
 
         var itemNode = CompileNode(items, JsonPointers.Property(pointer, "items"), depth + 1);
@@ -431,86 +407,34 @@ internal sealed class SchemaCompiler
     {
         var minimum = _keywords.ReadNonNegativeInteger(schema, "minLength", pointer, 0);
         var declaredMaximum = _keywords.ReadNonNegativeInteger(
-            schema,
-            "maxLength",
-            pointer,
-            int.MaxValue);
+            schema, "maxLength", pointer, int.MaxValue);
         var maximum = Math.Min(declaredMaximum, Limits.MaxGeneratedStringCharacters);
         if (minimum > maximum)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"String minLength {minimum} exceeds its effective maximum {maximum}.",
-                pointer);
+                InvalidConstraint,
+                $"String minLength {minimum} exceeds its effective maximum {maximum}.", pointer);
         }
 
-        // A value outside the schema's own bounds can never be valid and is left out. A valid
-        // value that only the plan limit excludes is refused, so that nothing is dropped unseen.
-        var effectiveEnumeration = new List<JsonElement>();
-        var exceededLimit = false;
-        for (var index = 0; index < enumeration.Count; index++)
-        {
-            var value = enumeration[index];
-            if (allowsNull && value.ValueKind == JsonValueKind.Null)
+        // A string outside the bounds reports no characters: it is never also over the limit.
+        var usable = KeepUsable(
+            enumeration, constant, allowsNull, pointer,
+            (value, _) =>
             {
-                effectiveEnumeration.Add(value);
-                continue;
-            }
+                if (value.ValueKind != JsonValueKind.String)
+                    return null;
 
-            if (value.ValueKind != JsonValueKind.String)
-                continue;
-
-            var text = JsonStringUnicode.Text(value);
-            var length = text.EnumerateRunes().Count();
-            if (length < minimum || length > declaredMaximum)
-                continue;
-
-            if (length <= Limits.MaxGeneratedStringCharacters)
-            {
-                effectiveEnumeration.Add(value);
-                continue;
-            }
-
-            exceededLimit = true;
-            AddOverLimit(
-                "enum",
-                text,
-                length,
-                nameof(ToolEnvelopeLimits.MaxGeneratedStringCharacters),
-                Limits.MaxGeneratedStringCharacters,
-                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
-        }
-
-        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit)
-        {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "No enum value satisfies the effective string length constraints.",
-                pointer);
-        }
-
-        if (constant is { ValueKind: JsonValueKind.String } stringConstant)
-        {
-            var text = JsonStringUnicode.Text(stringConstant);
-            var length = text.EnumerateRunes().Count();
-            if (length < minimum || length > declaredMaximum)
-            {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    "The const value does not satisfy the effective string length constraints.",
-                    JsonPointers.Property(pointer, "const"));
-            }
-            else if (length > Limits.MaxGeneratedStringCharacters)
-            {
-                AddOverLimit(
-                    "const",
-                    text,
-                    length,
-                    nameof(ToolEnvelopeLimits.MaxGeneratedStringCharacters),
-                    Limits.MaxGeneratedStringCharacters,
-                    JsonPointers.Property(pointer, "const"));
-            }
-        }
+                var text = JsonStringUnicode.Text(value);
+                var length = text.EnumerateRunes().Count();
+                return length < minimum || length > declaredMaximum
+                    ? new Literal(true, value, 0, text)
+                    : new Literal(false, value, length, text);
+            },
+            refusedBefore: _ => false,
+            nameof(ToolEnvelopeLimits.MaxGeneratedStringCharacters),
+            Limits.MaxGeneratedStringCharacters,
+            "No enum value satisfies the effective string length constraints.",
+            "The const value does not satisfy the effective string length constraints.");
 
         return new SchemaNode
         {
@@ -520,8 +444,8 @@ internal sealed class SchemaCompiler
             Description = description,
             MinimumLength = minimum,
             MaximumLength = maximum,
-            EnumValues = effectiveEnumeration.AsReadOnly(),
-            Constant = constant,
+            EnumValues = usable.Enumeration,
+            Constant = usable.Constant,
         };
     }
 
@@ -540,81 +464,31 @@ internal sealed class SchemaCompiler
         if (minimum is { } lower && maximum is { } upper && lower.CompareTo(upper) > 0)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"Numeric minimum {minimumText} exceeds maximum {maximumText}.",
+                InvalidConstraint, $"Numeric minimum {minimumText} exceeds maximum {maximumText}.",
                 pointer);
         }
 
-        var effectiveEnumeration = new List<JsonElement>();
-        var exceededLimit = false;
-        for (var index = 0; index < enumeration.Count; index++)
-        {
-            var value = enumeration[index];
-            if (allowsNull && value.ValueKind == JsonValueKind.Null)
-            {
-                effectiveEnumeration.Add(value);
-                continue;
-            }
-
-            if (!SchemaKeywordReader.TryReadNumber(value, out var number)
-                || IsOutside(number, minimum, maximum))
-            {
-                continue;
-            }
-
-            var normalized = NormalizeNumber(value);
-            var characters = normalized.GetRawText().Length;
-            if (characters <= Limits.MaxGeneratedNumberCharacters)
-            {
-                effectiveEnumeration.Add(normalized);
-                continue;
-            }
-
-            exceededLimit = true;
-            AddOverLimit(
-                "enum",
-                value.GetRawText(),
-                characters,
-                nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
-                Limits.MaxGeneratedNumberCharacters,
-                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
-        }
-
+        // A const outside the bounds is still normalized and held against the limit.
         // A list whose only problem is the decimal range was already refused for that.
-        if (enumeration.Count > 0 && effectiveEnumeration.Count == 0 && !exceededLimit
-            && !enumeration.All(SchemaKeywordReader.IsOutsideDecimalRange))
-        {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "No enum value satisfies the numeric bounds.",
-                pointer);
-        }
-
-        JsonElement? effectiveConstant = constant;
-        if (constant is { } numericConstant
-            && SchemaKeywordReader.TryReadNumber(numericConstant, out var constantNumber))
-        {
-            effectiveConstant = NormalizeNumber(numericConstant);
-            if (IsOutside(constantNumber, minimum, maximum))
+        var usable = KeepUsable(
+            enumeration, constant, allowsNull, pointer,
+            (value, isConstant) =>
             {
-                _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                    "The const value does not satisfy the numeric bounds.",
-                    JsonPointers.Property(pointer, "const"));
-            }
+                if (!SchemaKeywordReader.TryReadNumber(value, out var number))
+                    return null;
 
-            var literalCharacters = effectiveConstant.Value.GetRawText().Length;
-            if (literalCharacters > Limits.MaxGeneratedNumberCharacters)
-            {
-                AddOverLimit(
-                    "const",
-                    numericConstant.GetRawText(),
-                    literalCharacters,
-                    nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
-                    Limits.MaxGeneratedNumberCharacters,
-                    JsonPointers.Property(pointer, "const"));
-            }
-        }
+                var outside = IsOutside(number, minimum, maximum);
+                if (outside && !isConstant)
+                    return new Literal(true, value, 0, null);
+
+                var normalized = NormalizeNumber(value);
+                return new Literal(outside, normalized, normalized.GetRawText().Length, null);
+            },
+            refusedBefore: SchemaKeywordReader.IsOutsideDecimalRange,
+            nameof(ToolEnvelopeLimits.MaxGeneratedNumberCharacters),
+            Limits.MaxGeneratedNumberCharacters,
+            "No enum value satisfies the numeric bounds.",
+            "The const value does not satisfy the numeric bounds.");
 
         return new SchemaNode
         {
@@ -626,9 +500,81 @@ internal sealed class SchemaCompiler
             Maximum = maximum,
             MinimumText = minimumText,
             MaximumText = maximumText,
-            EnumValues = effectiveEnumeration.AsReadOnly(),
-            Constant = effectiveConstant,
+            EnumValues = usable.Enumeration,
+            Constant = usable.Constant,
         };
+    }
+
+    // One literal of a string or number node: the element to keep, the characters it takes to
+    // generate it, and the text a message shows, where that isn't the element's raw text.
+    private readonly record struct Literal(
+        bool IsOutside,
+        JsonElement Kept,
+        int Characters,
+        string? Text);
+
+    // A value outside the schema's own bounds can never be valid and is left out. A valid
+    // value that only the plan limit excludes is refused, so that nothing is dropped unseen.
+    // measure gets true for the const, and gives null for a value of another kind.
+    private (IReadOnlyList<JsonElement> Enumeration, JsonElement? Constant) KeepUsable(
+        IReadOnlyList<JsonElement> enumeration,
+        JsonElement? constant,
+        bool allowsNull,
+        string pointer,
+        Func<JsonElement, bool, Literal?> measure,
+        Func<JsonElement, bool> refusedBefore,
+        string limitName,
+        int limit,
+        string emptyListMessage,
+        string outOfBoundsMessage)
+    {
+        var kept = new List<JsonElement>();
+        var exceededLimit = false;
+        for (var index = 0; index < enumeration.Count; index++)
+        {
+            var value = enumeration[index];
+            if (allowsNull && value.ValueKind == JsonValueKind.Null)
+            {
+                kept.Add(value);
+                continue;
+            }
+
+            if (measure(value, false) is not { IsOutside: false } literal)
+                continue;
+
+            if (literal.Characters <= limit)
+            {
+                kept.Add(literal.Kept);
+                continue;
+            }
+
+            exceededLimit = true;
+            AddOverLimit(
+                "enum", literal.Text ?? value.GetRawText(), literal.Characters, limitName, limit,
+                JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
+        }
+
+        if (enumeration.Count > 0 && kept.Count == 0 && !exceededLimit
+            && !enumeration.All(refusedBefore))
+        {
+            _context.Add(InvalidConstraint, emptyListMessage, pointer);
+        }
+
+        if (constant is { } declared && measure(declared, true) is { } single)
+        {
+            constant = single.Kept;
+            if (single.IsOutside)
+                _context.Add(InvalidConstraint, outOfBoundsMessage, pointer, "const");
+
+            if (single.Characters > limit)
+            {
+                AddOverLimit(
+                    "const", single.Text ?? declared.GetRawText(), single.Characters, limitName,
+                    limit, JsonPointers.Property(pointer, "const"));
+            }
+        }
+
+        return (kept.AsReadOnly(), constant);
     }
 
     private static bool IsOutside(ExactNumber number, ExactNumber? minimum, ExactNumber? maximum) =>
@@ -645,7 +591,7 @@ internal sealed class SchemaCompiler
     {
         var preview = DiagnosticPreview.Create(value, Limits.MaxDiagnosticPreviewCharacters);
         _context.Add(
-            ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
+            InvalidConstraint,
             $"The {constraintName} value '{preview}' needs {length} characters, but "
             + $"ToolEnvelopeLimits.{limitName} is {limit}, so it could never be generated. Raise "
             + "that limit in ToolEnvelopePlanOptions.Limits, or shorten the value.",
