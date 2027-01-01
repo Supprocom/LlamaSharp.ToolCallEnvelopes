@@ -1,3 +1,5 @@
+using LlamaSharp.ToolCallEnvelopes.Internal;
+
 namespace LlamaSharp.ToolCallEnvelopes;
 
 /// <summary>Identifies a managed-run failure.</summary>
@@ -43,15 +45,14 @@ public sealed class ToolRunFailure
     internal ToolRunFailure(
         ToolRunFailureCode code,
         string message,
-        int turnIndex,
-        int attemptIndex,
+        RunPosition position,
         ToolEnvelopeError? envelopeError = null,
         Exception? exception = null)
     {
         Code = code;
         Message = message;
-        TurnIndex = turnIndex;
-        AttemptIndex = attemptIndex;
+        TurnIndex = position.TurnIndex;
+        AttemptIndex = position.AttemptIndex;
         EnvelopeError = envelopeError;
         Exception = exception;
     }
