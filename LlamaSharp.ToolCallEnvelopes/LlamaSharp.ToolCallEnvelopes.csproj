@@ -5,7 +5,7 @@
     <PackageId>Supprocom.LlamaSharp.ToolCallEnvelopes</PackageId>
     <AssemblyName>LlamaSharp.ToolCallEnvelopes</AssemblyName>
     <RootNamespace>LlamaSharp.ToolCallEnvelopes</RootNamespace>
-    <Version>0.2.8</Version>
+    <Version>0.2.9</Version>
     <SupprocomCommercialLicenseVersion>4.1</SupprocomCommercialLicenseVersion>
     <Authors>mkn8rn</Authors>
     <Title>LlamaSharp Tool Call Envelopes</Title>
@@ -13,9 +13,8 @@
     <Description>Commercial or AGPL-3.0. Reliable LlamaSharp tool calling with a compiled JSON contract, manual turns, and managed orchestration.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>llamasharp;llama.cpp;tool-calling;gbnf;json-schema</PackageTags>
-    <PackageReleaseNotes>- An integer enum or const such as 1000 is written as 1000. Before, the grammar allowed only the shorter 1E3, and GetInt32 throws a FormatException on that. Versions 0.2.0 to 0.2.7 are affected.
-- Two schemas that differ only in the order of their properties had the same GrammarCacheKey, although their grammars differ. GrammarCacheKey and CatalogFingerprint have new values, once. If you stored any, drop them.
-- If the grammar can't write any number between a minimum and a maximum, the plan no longer compiles. The error names the range and MaxGeneratedNumberCharacters. Before, it compiled, and the model could never make a valid call with that value.
+    <PackageReleaseNotes>- If a type allows null but its enum or const doesn't hold null, the prompt no longer says "or null". Before, it did, although null was refused. Only the prompts of such schemas change. If the model writes null there anyway, the error now says "Expected string but found null.", with the type of that value.
+- If an enum or const value holds a &lt; or the character U+007F, the model may now write it as the prompt shows it, such as "\u003C=", or as it is, "&lt;=". Before, the grammar allowed only "&lt;=" in most cases. Grammars and their GrammarCacheKey change only for schemas with such values.
 
 This version comes with version $(SupprocomCommercialLicenseVersion) of the Supprocom Commercial License.
 

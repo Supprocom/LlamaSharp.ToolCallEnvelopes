@@ -83,7 +83,7 @@ public sealed partial class RepositoryDocumentationTests
             "LlamaSharp.ToolCallEnvelopes",
             "LlamaSharp.ToolCallEnvelopes.csproj"));
         packageProject.Descendants("Version").Should().ContainSingle()
-            .Which.Value.Should().Be("0.2.8");
+            .Which.Value.Should().Be("0.2.9");
         var license = packageProject.Descendants("SupprocomCommercialLicenseVersion")
             .Should().ContainSingle().Which.Value;
         File.ReadLines(Path.Combine(root, "COMMERCIAL-LICENSE")).First()
