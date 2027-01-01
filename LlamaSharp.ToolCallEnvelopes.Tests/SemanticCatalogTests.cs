@@ -18,11 +18,8 @@ public sealed class SemanticCatalogTests
               "additionalProperties":false
             }
             """;
-        var turn = TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("route", "Builds a route.", schema)]);
 
-        var catalog = turn.Prompt[0].Content;
+        var catalog = Catalog(schema);
 
         catalog.Should().Contain("arg $[\"origin\"]: string, optional, length 0..2048; \"Origin code.\"")
             .And.Contain("arg $[\"destination\"]: string, optional, length 0..2048; \"Destination code.\"")
@@ -59,11 +56,8 @@ public sealed class SemanticCatalogTests
               "additionalProperties":false
             }
             """;
-        var turn = TestCatalog.Turn(
-            ToolChoice.Required,
-            tools: [ToolDefinition.Parse("matrix", "Accepts a matrix.", schema)]);
 
-        var catalog = turn.Prompt[0].Content;
+        var catalog = Catalog(schema);
 
         catalog.Should().Contain("arg $[\"matrix\"]: array of array of object, optional, items 1..2")
             .And.Contain("item $[\"matrix\"][]: array of object, items 2..3")
@@ -86,17 +80,16 @@ public sealed class SemanticCatalogTests
               "additionalProperties":false
             }
             """;
-        var tool = ToolDefinition.Parse("reference", "Tests a reference.", schema);
         var limits = ToolEnvelopeLimits.Constrained with
         {
             MaxParameterDescriptionCharacters = 4,
         };
 
-        var compile = () => TestCatalog.Plan(tools: [tool], limits: limits);
-
-        compile.Should().Throw<ToolEnvelopePlanException>()
-            .Which.Diagnostics.Should().ContainSingle(diagnostic =>
-                diagnostic.Code == ToolEnvelopePlanDiagnosticCode.DescriptionTooLong
-                && diagnostic.JsonPointer == "/properties/value/description");
+        TestCatalog.DiagnosticsFor(schema, limits).Should().ContainSingle(diagnostic =>
+            diagnostic.Code == ToolEnvelopePlanDiagnosticCode.DescriptionTooLong
+            && diagnostic.JsonPointer == "/properties/value/description");
     }
+
+    private static string Catalog(string schema) =>
+        TestCatalog.Turn(ToolChoice.Required, tools: [TestCatalog.Tool(schema)]).Prompt[0].Content;
 }
