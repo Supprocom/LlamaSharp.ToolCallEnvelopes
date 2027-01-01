@@ -57,8 +57,6 @@ public sealed class NativeModelInferenceTests(string modelFile)
     public void NameTheModel() => TestContext.Out.WriteLine($"Model: {modelFile}");
 
     [TestCaseSource(nameof(EveryPolicyAndRefusalSetting))]
-    // Three hours, because the machine's load sets the pace here, not the model.
-    [CancelAfter(10_800_000)]
     public async Task EveryPolicyAndRefusalSetting_GeneratesAnEnvelopeAcceptedByItsTurn(
         ToolChoice choice,
         bool allowRefusal)
@@ -82,16 +80,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
             "Return the shortest useful response allowed by OUTPUT_CONTRACT.",
             [ToolMessage.User(RequestFor(choice))],
             choice);
-        var cancellationToken = TestContext.CurrentContext.CancellationToken;
-        var output = await InferAsync(turn, cancellationToken);
-        // LLamaSharp ends the stream quietly on cancellation, leaving a truncated reply.
-        if (cancellationToken.IsCancellationRequested)
-        {
-            Assert.Fail(
-                $"The model reply hit the test's time limit after {output.Length} characters "
-                + "arrived. This says nothing about the grammar or the parser; rerun on a less "
-                + "busy machine.");
-        }
+        var output = await InferAsync(turn);
 
         var outcome = turn.Parse(output);
         output.Should().EndWith("}", "no text follows the reply");
@@ -178,9 +167,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
             .Where(token => MarkerText(token) is not null)
             .ToArray();
 
-    private async Task<string> InferAsync(
-        ToolEnvelopeTurn turn,
-        CancellationToken cancellationToken)
+    private async Task<string> InferAsync(ToolEnvelopeTurn turn)
     {
         // InteractiveExecutor turns the end token into a line break and writes on.
         var executor = new StatelessExecutor(_weights, _modelParameters);
@@ -198,8 +185,7 @@ public sealed class NativeModelInferenceTests(string modelFile)
         var output = new StringBuilder();
         await foreach (var fragment in executor.InferAsync(
                            ApplyNativeTemplate(turn.Prompt),
-                           inference,
-                           cancellationToken))
+                           inference))
         {
             output.Append(fragment);
         }
