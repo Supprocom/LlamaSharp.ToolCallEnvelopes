@@ -31,7 +31,8 @@ internal sealed class ManagedToolRun(
                 var turn = turnIndex == 0
                     ? firstTurn
                     : plan.CreateTurn(systemPrompt, _history, _choice);
-                var accepted = await GenerateValidOutcomeAsync(turnIndex, turn).ConfigureAwait(false);
+                var accepted = await GenerateValidOutcomeAsync(turnIndex, turn)
+                    .ConfigureAwait(false);
                 lastPosition = accepted.Position;
 
                 if (accepted.Outcome is ToolEnvelopeOutcome.Final final)
@@ -222,7 +223,8 @@ internal sealed class ManagedToolRun(
         if (closingException is not null)
             message += ToolRunFailureMessages.ClosingAlsoFailed(Describe(closingException));
 
-        return Fail(ToolRunFailureCode.ObserverFailed, message, position, exception: failure.Exception);
+        return Fail(
+            ToolRunFailureCode.ObserverFailed, message, position, exception: failure.Exception);
     }
 
     private async Task DispatchAsync(ToolEnvelopeOutcome.ToolRequest request, RunPosition position)
