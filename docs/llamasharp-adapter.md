@@ -84,3 +84,33 @@ changes when the grammar does.
 
 The repository [demo](../.Demo/Program.cs) contains this adapter in a complete
 managed and manual run against a small Qwen model.
+
+## Special tokens in quoted text
+
+Tool descriptions, tool results and earlier replies can contain text that the
+model reads as a chat marker, for example `[INST]`. Give the plan the special
+tokens of your model, and the prompt never contains them inside quoted text.
+
+```csharp
+const LLamaTokenAttr special =
+    LLamaTokenAttr.Control | LLamaTokenAttr.UserDefined | LLamaTokenAttr.Unknown;
+var vocabulary = weights.Vocab;
+var tokens = new List<string>();
+for (var index = 0; index < vocabulary.Count; index++)
+{
+    LLamaToken token = index;
+    if ((token.GetAttributes(vocabulary) & special) != 0
+        && vocabulary.LLamaTokenToString(token, true) is { } text
+        && !string.IsNullOrWhiteSpace(text))
+    {
+        tokens.Add(text);
+    }
+}
+
+var plan = ToolEnvelopePlan.Compile(
+    tools,
+    new ToolEnvelopePlanOptions { SpecialTokens = tokens });
+```
+
+`LLamaToken` and `LLamaTokenAttr` are in `LLama.Native`. Your system prompt and
+the user messages stay as you wrote them.
