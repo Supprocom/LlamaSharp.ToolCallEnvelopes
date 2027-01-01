@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using static LlamaSharp.ToolCallEnvelopes.ToolEnvelopePlanDiagnosticCode;
 
 namespace LlamaSharp.ToolCallEnvelopes.Internal;
 
@@ -21,6 +22,17 @@ internal sealed class SchemaKeywordReader
         "writeOnly",
     };
 
+    private static readonly Dictionary<SchemaKind, HashSet<string>> KeywordsByKind = new()
+    {
+        [SchemaKind.Object] = WithCommon("properties", "required", "additionalProperties"),
+        [SchemaKind.Array] = WithCommon("items", "minItems", "maxItems"),
+        [SchemaKind.String] = WithCommon("minLength", "maxLength", "enum", "const"),
+        [SchemaKind.Integer] = WithCommon("minimum", "maximum", "enum", "const"),
+        [SchemaKind.Number] = WithCommon("minimum", "maximum", "enum", "const"),
+        [SchemaKind.Boolean] = WithCommon("enum", "const"),
+        [SchemaKind.Null] = WithCommon("enum", "const"),
+    };
+
     private static readonly ExactNumber LargestCount =
         ExactNumber.Parse(int.MaxValue.ToString(CultureInfo.InvariantCulture));
 
@@ -32,14 +44,13 @@ internal sealed class SchemaKeywordReader
     {
         foreach (var property in properties)
         {
-            if (property.Name != "$ref"
-                && property.Name != "$schema"
+            if (property.Name is not ("$ref" or "$schema")
                 && !AnnotationKeywords.Contains(property.Name))
             {
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
-                    "A reference node may contain only $ref and annotation keywords.",
-                    JsonPointers.Property(pointer, property.Name));
+                    UnsupportedKeyword,
+                    "A reference node may contain only $ref and annotation keywords.", pointer,
+                    property.Name);
             }
         }
     }
@@ -50,7 +61,7 @@ internal sealed class SchemaKeywordReader
         if (!string.IsNullOrEmpty(pointer))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
+                UnsupportedKeyword,
                 "A $schema declaration is accepted only at the tool schema root. Remove this "
                 + "nested declaration so every node uses the plan's single supported dialect.",
                 dialectPointer);
@@ -61,11 +72,10 @@ internal sealed class SchemaKeywordReader
             || !string.Equals(dialect.GetString(), SupportedDialect, StringComparison.Ordinal))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
+                UnsupportedKeyword,
                 $"The root $schema field must be the exact string '{SupportedDialect}'. Change "
                 + "the declaration to that dialect or remove it before compiling this bounded "
-                + "tool schema profile.",
-                dialectPointer);
+                + "tool schema profile.", dialectPointer);
         }
     }
 
@@ -79,9 +89,8 @@ internal sealed class SchemaKeywordReader
         if (required.ValueKind != JsonValueKind.Array)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                "required must be an array of unique strings.",
-                JsonPointers.Property(pointer, "required"));
+                InvalidRequiredProperty, "required must be an array of unique strings.", pointer,
+                "required");
             return names;
         }
 
@@ -92,9 +101,7 @@ internal sealed class SchemaKeywordReader
             if (value.ValueKind != JsonValueKind.String)
             {
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                    "Every required entry must be a string.",
-                    itemPointer);
+                    InvalidRequiredProperty, "Every required entry must be a string.", itemPointer);
                 continue;
             }
 
@@ -102,8 +109,7 @@ internal sealed class SchemaKeywordReader
             if (!names.Add(name))
             {
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidRequiredProperty,
-                    $"Required property '{name}' is repeated.",
+                    InvalidRequiredProperty, $"Required property '{name}' is repeated.",
                     itemPointer);
             }
         }
@@ -123,10 +129,7 @@ internal sealed class SchemaKeywordReader
 
         if (enumeration.ValueKind != JsonValueKind.Array)
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "enum must be a non-empty array.",
-                JsonPointers.Property(pointer, "enum"));
+            _context.Add(InvalidConstraint, "enum must be a non-empty array.", pointer, "enum");
             return [];
         }
 
@@ -134,27 +137,22 @@ internal sealed class SchemaKeywordReader
         if (values.Length == 0)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "enum must contain at least one value.",
-                JsonPointers.Property(pointer, "enum"));
+                InvalidConstraint, "enum must contain at least one value.", pointer, "enum");
             return [];
         }
 
         if (values.Length > _context.Limits.MaxEnumValues)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.TooManyEnumValues,
-                $"enum has {values.Length} values; the plan limit is "
-                + $"{_context.Limits.MaxEnumValues}.",
-                JsonPointers.Property(pointer, "enum"));
+                TooManyEnumValues, $"enum has {values.Length} values; the plan limit is "
+                + $"{_context.Limits.MaxEnumValues}.", JsonPointers.Property(pointer, "enum"));
         }
 
         var textCharacters = values.Sum(value => value.GetRawText().Length);
         if (textCharacters > _context.Limits.MaxEnumTextCharacters)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.EnumTextTooLong,
-                $"enum text uses {textCharacters} characters; the plan limit is "
+                EnumTextTooLong, $"enum text uses {textCharacters} characters; the plan limit is "
                 + $"{_context.Limits.MaxEnumTextCharacters}.",
                 JsonPointers.Property(pointer, "enum"));
         }
@@ -165,18 +163,15 @@ internal sealed class SchemaKeywordReader
         {
             if (!ValueMatchesKind(values[index], kind, allowsNull))
             {
-                AddUnusableLiteral(
-                    "enum",
-                    values[index],
-                    kind,
-                    JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
+                var at = JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index);
+                AddUnusableLiteral("enum", values[index], kind, at);
             }
 
             if (LiteralKey(values[index]) is { } key
                 && !firstIndexes.TryAdd(key, index))
             {
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
+                    InvalidConstraint,
                     $"The enum value repeats the value at index {firstIndexes[key]}; enum values "
                     + "must be unique.",
                     JsonPointers.Index(JsonPointers.Property(pointer, "enum"), index));
@@ -209,11 +204,7 @@ internal sealed class SchemaKeywordReader
 
         if (!ValueMatchesKind(constant, kind, allowsNull))
         {
-            AddUnusableLiteral(
-                "const",
-                constant,
-                kind,
-                JsonPointers.Property(pointer, "const"));
+            AddUnusableLiteral("const", constant, kind, JsonPointers.Property(pointer, "const"));
         }
 
         return constant.Clone();
@@ -241,10 +232,7 @@ internal sealed class SchemaKeywordReader
                       + $"{SchemaKinds.JsonName(kind)}.";
         }
 
-        _context.Add(
-            ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-            message,
-            literalPointer);
+        _context.Add(InvalidConstraint, message, literalPointer);
     }
 
     internal static bool IsOutsideDecimalRange(JsonElement value) =>
@@ -265,9 +253,7 @@ internal sealed class SchemaKeywordReader
         if (!enumeration.Any(value => SchemaValidator.ValuesEqual(value, constant.Value)))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                "const must also be one of the declared enum values.",
-                pointer);
+                InvalidConstraint, "const must also be one of the declared enum values.", pointer);
         }
     }
 
@@ -279,10 +265,7 @@ internal sealed class SchemaKeywordReader
 
         if (description.ValueKind != JsonValueKind.String)
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "description must be a string.",
-                JsonPointers.Property(pointer, "description"));
+            _context.Add(InvalidSchema, "description must be a string.", pointer, "description");
             return null;
         }
 
@@ -290,7 +273,7 @@ internal sealed class SchemaKeywordReader
         if (value.Length > _context.Limits.MaxParameterDescriptionCharacters)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.DescriptionTooLong,
+                DescriptionTooLong,
                 $"The parameter description has {value.Length} characters; the plan limit is "
                 + $"{_context.Limits.MaxParameterDescriptionCharacters}.",
                 JsonPointers.Property(pointer, "description"));
@@ -299,9 +282,8 @@ internal sealed class SchemaKeywordReader
         if (value.Any(char.IsControl))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "Parameter descriptions cannot contain control characters.",
-                JsonPointers.Property(pointer, "description"));
+                InvalidSchema, "Parameter descriptions cannot contain control characters.", pointer,
+                "description");
         }
 
         return value;
@@ -331,24 +313,19 @@ internal sealed class SchemaKeywordReader
         if (type.ValueKind != JsonValueKind.String)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                "Every schema node must declare one explicit string-valued type.",
-                JsonPointers.Property(pointer, "type"));
+                InvalidSchema, "Every schema node must declare one explicit string-valued type.",
+                pointer, "type");
             return false;
         }
 
         var name = type.GetString();
-        var known = KindNamed(name);
-        if (known is null)
+        if (KindNamed(name) is not { } known)
         {
-            _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidSchema,
-                $"Unsupported schema type '{name}'.",
-                JsonPointers.Property(pointer, "type"));
+            _context.Add(InvalidSchema, $"Unsupported schema type '{name}'.", pointer, "type");
             return false;
         }
 
-        kind = known.Value;
+        kind = known;
         return true;
     }
 
@@ -374,11 +351,10 @@ internal sealed class SchemaKeywordReader
         }
 
         _context.Add(
-            ToolEnvelopePlanDiagnosticCode.InvalidSchema,
+            InvalidSchema,
             "A type list is accepted only as one supported type and \"null\", in either order, "
             + "such as [\"integer\",\"null\"]. For a schema from JsonSchemaExporter, export with "
-            + "JsonSerializerOptions.Strict, which writes one type for a number.",
-            JsonPointers.Property(pointer, "type"));
+            + "JsonSerializerOptions.Strict, which writes one type for a number.", pointer, "type");
         kind = default;
         allowsNull = false;
         return false;
@@ -419,49 +395,26 @@ internal sealed class SchemaKeywordReader
         SchemaKind kind,
         string pointer)
     {
-        var allowed = new HashSet<string>(AnnotationKeywords, StringComparer.Ordinal)
-        {
-            "$defs",
-            "$schema",
-            "type",
-        };
-
-        switch (kind)
-        {
-            case SchemaKind.Object:
-                allowed.UnionWith(["properties", "required", "additionalProperties"]);
-                break;
-            case SchemaKind.Array:
-                allowed.UnionWith(["items", "minItems", "maxItems"]);
-                break;
-            case SchemaKind.String:
-                allowed.UnionWith(["minLength", "maxLength"]);
-                break;
-            case SchemaKind.Integer:
-            case SchemaKind.Number:
-                allowed.UnionWith(["minimum", "maximum"]);
-                break;
-            case SchemaKind.Boolean:
-            case SchemaKind.Null:
-                break;
-            default:
-                throw new UnreachableException($"Schema kind '{kind}' has no keyword list.");
-        }
-
-        if (kind is not (SchemaKind.Object or SchemaKind.Array))
-            allowed.UnionWith(["enum", "const"]);
+        var allowed = KeywordsByKind.GetValueOrDefault(kind)
+            ?? throw new UnreachableException($"Schema kind '{kind}' has no keyword list.");
 
         foreach (var property in properties)
         {
             if (!allowed.Contains(property.Name))
             {
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.UnsupportedKeyword,
+                    UnsupportedKeyword,
                     $"Schema keyword '{property.Name}' is outside the supported tool profile.",
-                    JsonPointers.Property(pointer, property.Name));
+                    pointer, property.Name);
             }
         }
     }
+
+    // What every kind accepts, and the kind's own keywords.
+    private static HashSet<string> WithCommon(params string[] ofKind) =>
+        new(
+            AnnotationKeywords.Concat(["$defs", "$schema", "type", .. ofKind]),
+            StringComparer.Ordinal);
 
     [UnnecessaryGuardGuard.GuardBoundary]
     internal int ReadNonNegativeInteger(
@@ -480,9 +433,8 @@ internal sealed class SchemaKeywordReader
             || number.CompareTo(LargestCount) > 0)
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"{propertyName} must be an integer from 0 to {int.MaxValue}.",
-                JsonPointers.Property(pointer, propertyName));
+                InvalidConstraint, $"{propertyName} must be an integer from 0 to {int.MaxValue}.",
+                pointer, propertyName);
             return defaultValue;
         }
 
@@ -506,9 +458,9 @@ internal sealed class SchemaKeywordReader
         if (!TryReadNumber(value, out var number))
         {
             _context.Add(
-                ToolEnvelopePlanDiagnosticCode.InvalidConstraint,
-                $"{propertyName} must be a finite number in the .NET decimal range.",
-                JsonPointers.Property(pointer, propertyName));
+                InvalidConstraint,
+                $"{propertyName} must be a finite number in the .NET decimal range.", pointer,
+                propertyName);
             return null;
         }
 
@@ -529,9 +481,8 @@ internal sealed class SchemaKeywordReader
             {
                 unique = false;
                 _context.Add(
-                    ToolEnvelopePlanDiagnosticCode.DuplicateSchemaProperty,
-                    $"Schema property '{property.Name}' is repeated.",
-                    JsonPointers.Property(pointer, property.Name));
+                    DuplicateSchemaProperty, $"Schema property '{property.Name}' is repeated.",
+                    pointer, property.Name);
             }
         }
 
@@ -556,5 +507,4 @@ internal sealed class SchemaKeywordReader
             SchemaKind.Null => value.ValueKind == JsonValueKind.Null,
             _ => throw new UnreachableException("Only literal schema kinds take enum or const."),
         };
-
 }

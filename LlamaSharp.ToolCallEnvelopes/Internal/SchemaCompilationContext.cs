@@ -43,6 +43,14 @@ internal sealed class SchemaCompilationContext
         }
     }
 
+    // For a problem in one keyword of the node at the pointer.
+    internal void Add(
+        ToolEnvelopePlanDiagnosticCode code,
+        string message,
+        string pointer,
+        string keyword) =>
+        Add(code, message, JsonPointers.Property(pointer, keyword));
+
     private void AddLeftOutNotice()
     {
         _leftOut = true;
