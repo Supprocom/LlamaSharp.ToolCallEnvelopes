@@ -3,13 +3,9 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class ExceptionMessageTests
 {
-    public static IEnumerable<TestCaseData> EveryEnvelopeError =>
-        Enum.GetValues<ToolEnvelopeErrorCode>()
-            .Select(code => new TestCaseData(code).SetName($"Descriptive_{code}"));
-
-    [TestCaseSource(nameof(EveryEnvelopeError))]
+    [Test]
     public void EveryModelResponseError_NamesTheFieldProblemAndRecovery(
-        ToolEnvelopeErrorCode expectedCode)
+        [Values] ToolEnvelopeErrorCode expectedCode)
     {
         var setup = SetupFor(expectedCode);
 
@@ -69,98 +65,68 @@ public sealed class ExceptionMessageTests
                 MaxDiagnosticPreviewCharacters = 8,
             });
 
-        turn.TryParse($"{{\"{propertyName}\":true}}", out _, out var error).Should().BeFalse();
+        var error = turn.ErrorFor($"{{\"{propertyName}\":true}}");
 
-        error!.JsonPointer.Should().Be($"/{propertyName}");
+        error.JsonPointer.Should().Be($"/{propertyName}");
         error.Message.Should().Contain($"/{propertyName}")
             .And.Contain($"Envelope property '{propertyName}' is not allowed")
             .And.Contain("Recovery:");
         error.PayloadPreview.Should().HaveLength(8);
     }
 
-    private static ErrorSetup SetupFor(ToolEnvelopeErrorCode code) => code switch
+    private static ErrorSetup SetupFor(ToolEnvelopeErrorCode code)
     {
-        ToolEnvelopeErrorCode.EmptyOutput => new(TestCatalog.Turn(), string.Empty),
-        ToolEnvelopeErrorCode.OutputTooLarge => new(
-            TestCatalog.Turn(limits: ToolEnvelopeLimits.Constrained with
-            {
-                MaxEnvelopeCharacters = 10,
-            }),
-            new string('x', 11)),
-        ToolEnvelopeErrorCode.MalformedJson => new(TestCatalog.Turn(), "{"),
-        ToolEnvelopeErrorCode.ExpectedObject => new(TestCatalog.Turn(), "[]"),
-        ToolEnvelopeErrorCode.DuplicateProperty => new(
-            TestCatalog.Turn(),
-            """{"text":"first","text":"second"}"""),
-        ToolEnvelopeErrorCode.UnknownProperty => new(
-            TestCatalog.Turn(),
-            """{"unknown":"value"}"""),
-        ToolEnvelopeErrorCode.InvalidPropertyType => new(
-            TestCatalog.Turn(),
-            """{"text":42}"""),
-        ToolEnvelopeErrorCode.EmptyText => new(
-            TestCatalog.Turn(),
-            """{"text":" "}"""),
-        ToolEnvelopeErrorCode.TextTooLarge => new(
-            TestCatalog.Turn(limits: ToolEnvelopeLimits.Constrained with
-            {
-                MaxFinalTextCharacters = 2,
-            }),
-            """{"text":"abc"}"""),
-        ToolEnvelopeErrorCode.RefusalNotAllowed => new(
-            TestCatalog.Turn(),
-            """{"refusal":"declined"}"""),
-        ToolEnvelopeErrorCode.EmptyRefusal => new(
-            TestCatalog.Turn(allowRefusal: true),
-            """{"refusal":" "}"""),
-        ToolEnvelopeErrorCode.RefusalTooLarge => new(
-            TestCatalog.Turn(
-                allowRefusal: true,
-                limits: ToolEnvelopeLimits.Constrained with
-                {
-                    MaxRefusalCharacters = 2,
-                }),
-            """{"refusal":"abc"}"""),
-        ToolEnvelopeErrorCode.ToolCallsNotAllowed => new(
-            TestCatalog.Turn(ToolChoice.None),
-            ValidWeatherCall),
-        ToolEnvelopeErrorCode.ToolCallsRequired => new(
-            TestCatalog.Turn(ToolChoice.Required),
-            """{"text":"done"}"""),
-        ToolEnvelopeErrorCode.EmptyToolCalls => new(
-            TestCatalog.Turn(),
-            """{"tool_calls":[]}"""),
-        ToolEnvelopeErrorCode.TooManyToolCalls => new(
-            TestCatalog.Turn(maxCalls: 1),
-            """
-            {"tool_calls":[
-              {"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},
-              {"name":"get_weather","arguments":{"city":"Split","unit":"celsius"}}
-            ]}
-            """),
-        ToolEnvelopeErrorCode.InvalidToolCall => new(
-            TestCatalog.Turn(),
-            """{"tool_calls":[42]}"""),
-        ToolEnvelopeErrorCode.UnknownTool => new(
-            TestCatalog.Turn(),
-            TestCatalog.ToolRequest("invented_tool", "{}")),
-        ToolEnvelopeErrorCode.WrongTool => new(
-            TestCatalog.Turn(
-                ToolChoice.Named("search"),
-                tools: [TestCatalog.Weather(), TestCatalog.Search()]),
-            ValidWeatherCall),
-        ToolEnvelopeErrorCode.InvalidArguments => new(
-            TestCatalog.Turn(),
-            TestCatalog.ToolRequest("get_weather", "[]")),
-        ToolEnvelopeErrorCode.SchemaViolation => new(
-            TestCatalog.Turn(),
-            TestCatalog.ToolRequest("get_weather", "{}")),
-        _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unmapped error code."),
-    };
-
-    private static string ValidWeatherCall => TestCatalog.ToolRequest(
-        "get_weather",
-        """{"city":"Zagreb","unit":"celsius"}""");
+        var turn = TestCatalog.Turn();
+        var limits = ToolEnvelopeLimits.Constrained;
+        return code switch
+        {
+            ToolEnvelopeErrorCode.EmptyOutput => new(turn, string.Empty),
+            ToolEnvelopeErrorCode.OutputTooLarge => new(
+                TestCatalog.Turn(limits: limits with { MaxEnvelopeCharacters = 10 }),
+                new string('x', 11)),
+            ToolEnvelopeErrorCode.MalformedJson => new(turn, "{"),
+            ToolEnvelopeErrorCode.ExpectedObject => new(turn, "[]"),
+            ToolEnvelopeErrorCode.DuplicateProperty => new(turn, """{"text":"first","text":"second"}"""),
+            ToolEnvelopeErrorCode.UnknownProperty => new(turn, """{"unknown":"value"}"""),
+            ToolEnvelopeErrorCode.InvalidPropertyType => new(turn, """{"text":42}"""),
+            ToolEnvelopeErrorCode.EmptyText => new(turn, """{"text":" "}"""),
+            ToolEnvelopeErrorCode.TextTooLarge => new(
+                TestCatalog.Turn(limits: limits with { MaxFinalTextCharacters = 2 }),
+                """{"text":"abc"}"""),
+            ToolEnvelopeErrorCode.RefusalNotAllowed => new(turn, """{"refusal":"declined"}"""),
+            ToolEnvelopeErrorCode.EmptyRefusal => new(
+                TestCatalog.Turn(allowRefusal: true), """{"refusal":" "}"""),
+            ToolEnvelopeErrorCode.RefusalTooLarge => new(
+                TestCatalog.Turn(allowRefusal: true, limits: limits with { MaxRefusalCharacters = 2 }),
+                """{"refusal":"abc"}"""),
+            ToolEnvelopeErrorCode.ToolCallsNotAllowed => new(
+                TestCatalog.Turn(ToolChoice.None), TestCatalog.WeatherRequest()),
+            ToolEnvelopeErrorCode.ToolCallsRequired => new(
+                TestCatalog.Turn(ToolChoice.Required), """{"text":"done"}"""),
+            ToolEnvelopeErrorCode.EmptyToolCalls => new(turn, """{"tool_calls":[]}"""),
+            ToolEnvelopeErrorCode.TooManyToolCalls => new(
+                TestCatalog.Turn(maxCalls: 1),
+                """
+                {"tool_calls":[
+                  {"name":"get_weather","arguments":{"city":"Zagreb","unit":"celsius"}},
+                  {"name":"get_weather","arguments":{"city":"Split","unit":"celsius"}}
+                ]}
+                """),
+            ToolEnvelopeErrorCode.InvalidToolCall => new(turn, """{"tool_calls":[42]}"""),
+            ToolEnvelopeErrorCode.UnknownTool => new(
+                turn, TestCatalog.ToolRequest("invented_tool", "{}")),
+            ToolEnvelopeErrorCode.WrongTool => new(
+                TestCatalog.Turn(
+                    ToolChoice.Named("search"),
+                    tools: [TestCatalog.Weather(), TestCatalog.Search()]),
+                TestCatalog.WeatherRequest()),
+            ToolEnvelopeErrorCode.InvalidArguments => new(
+                turn, TestCatalog.ToolRequest("get_weather", "[]")),
+            ToolEnvelopeErrorCode.SchemaViolation => new(
+                turn, TestCatalog.ToolRequest("get_weather", "{}")),
+            _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unmapped error code."),
+        };
+    }
 
     private sealed record ErrorSetup(ToolEnvelopeTurn Turn, string Output);
 }
