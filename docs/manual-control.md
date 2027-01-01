@@ -32,9 +32,9 @@ Map them through the GGUF model's native chat template. Attach `turn.Grammar`
 with start rule `root`. Those operations happen inside the application's
 existing inference path; manual control does not require a TCE adapter.
 
-`turn.GrammarCacheKey` identifies the plan and choice used by this grammar, so
-the host may cache its native grammar object. `turn.Metrics` reports prompt and
-grammar character counts for host-side context budgeting.
+`turn.GrammarCacheKey` identifies this grammar, so the host may cache its native
+grammar object. `turn.Metrics` reports prompt and grammar character counts for
+host-side context budgeting.
 
 ## Parse the existing model output
 

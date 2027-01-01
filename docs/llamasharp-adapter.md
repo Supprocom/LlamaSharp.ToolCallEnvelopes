@@ -80,10 +80,7 @@ and GPU layers depend on the model and host. The maximum token budget must be
 large enough for the bounded envelope.
 
 Native `Grammar` objects may be cached by `turn.GrammarCacheKey`. The key
-changes with the catalog, schema, limits, `MaxCallsPerTurn`, special tokens,
-refusal policy, or tool choice. It doesn't change when only the order of a
-schema's properties does, although the grammar then differs. Use `turn.Grammar`
-itself as the key if your schemas can differ in that alone.
+changes when the grammar does.
 
 The repository [demo](../.Demo/Program.cs) contains this adapter in a complete
 managed and manual run against a small Qwen model.

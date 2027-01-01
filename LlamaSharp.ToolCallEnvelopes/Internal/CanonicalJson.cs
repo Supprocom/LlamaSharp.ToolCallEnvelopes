@@ -64,7 +64,7 @@ internal static class CanonicalJson
                 writer.WriteString("name", tool.Name);
                 writer.WriteString("description", tool.Description);
                 writer.WritePropertyName("parameters");
-                WriteCanonical(writer, tool.Parameters);
+                tool.Parameters.WriteTo(writer);
                 writer.WriteEndObject();
             }
 
@@ -74,55 +74,6 @@ internal static class CanonicalJson
         return Convert.ToHexString(SHA256.HashData(written));
     }
 
-    // An explicit stack, because recursion over deeply nested annotations would overflow.
-    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
-    {
-        var pending = new Stack<CanonicalStep>();
-        pending.Push(new CanonicalStep(value, Name: null, Closes: JsonValueKind.Undefined));
-        while (pending.TryPop(out var step))
-        {
-            if (step.Closes != JsonValueKind.Undefined)
-            {
-                if (step.Closes == JsonValueKind.Object)
-                    writer.WriteEndObject();
-                else
-                    writer.WriteEndArray();
-                continue;
-            }
-
-            if (step.Name is not null)
-                writer.WritePropertyName(step.Name);
-
-            switch (step.Value.ValueKind)
-            {
-                case JsonValueKind.Object:
-                    writer.WriteStartObject();
-                    pending.Push(new CanonicalStep(default, null, JsonValueKind.Object));
-                    // Pushed in reverse, so that the names are written in ordinal order.
-                    foreach (var property in step.Value.EnumerateObject()
-                                 .OrderBy(property => property.Name, StringComparer.Ordinal)
-                                 .Reverse())
-                    {
-                        pending.Push(new CanonicalStep(
-                            property.Value, property.Name, JsonValueKind.Undefined));
-                    }
-
-                    break;
-
-                case JsonValueKind.Array:
-                    writer.WriteStartArray();
-                    pending.Push(new CanonicalStep(default, null, JsonValueKind.Array));
-                    foreach (var item in step.Value.EnumerateArray().Reverse())
-                        pending.Push(new CanonicalStep(item, null, JsonValueKind.Undefined));
-                    break;
-
-                default:
-                    step.Value.WriteTo(writer);
-                    break;
-            }
-        }
-    }
-
     private static ReadOnlySpan<byte> Write(Action<Utf8JsonWriter> write)
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -130,10 +81,4 @@ internal static class CanonicalJson
             write(writer);
         return buffer.WrittenSpan;
     }
-
-    // Either one value to write, under its name inside an object, or a container to close.
-    private readonly record struct CanonicalStep(
-        JsonElement Value,
-        string? Name,
-        JsonValueKind Closes);
 }

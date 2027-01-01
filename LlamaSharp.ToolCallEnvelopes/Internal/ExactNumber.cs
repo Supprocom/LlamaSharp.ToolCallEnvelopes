@@ -15,7 +15,7 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
     private static readonly ExactNumber DecimalMaximum =
         Parse(decimal.MaxValue.ToString(CultureInfo.InvariantCulture));
 
-    private int Sign => Digits.Length == 0 ? 0 : Negative ? -1 : 1;
+    internal int Sign => Digits.Length == 0 ? 0 : Negative ? -1 : 1;
 
     // The argument must be the raw text of a valid JSON number. decimal.TryParse is the cheap
     // first test, but it rounds, so the exact value is also held to the decimal range.
@@ -71,6 +71,19 @@ internal readonly record struct ExactNumber(bool Negative, string Digits, BigInt
         if (magnitude == 0)
             magnitude = Math.Sign(string.CompareOrdinal(Digits, other.Digits));
         return Sign * magnitude;
+    }
+
+    // The lowest number with this many decimals that isn't below this one, which is positive.
+    internal ExactNumber RoundUp(int decimals)
+    {
+        var kept = Digits.Length + Exponent + decimals;
+        if (kept >= Digits.Length)
+            return this;
+
+        var below = kept > 0
+            ? BigInteger.Parse(Digits[..(int)kept], CultureInfo.InvariantCulture)
+            : BigInteger.Zero;
+        return Parse(string.Create(CultureInfo.InvariantCulture, $"{below + 1}E-{decimals}"));
     }
 
     // Messages and prompts keep the decimal spelling whenever decimal holds the value exactly.

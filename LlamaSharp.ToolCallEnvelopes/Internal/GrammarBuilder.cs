@@ -32,6 +32,10 @@ internal sealed class GrammarBuilder(
         ToolEnvelopePlanOptions options) =>
         new GrammarBuilder(choice, tools, options).Write();
 
+    // The most digits on each side of the point in a decimal of this many characters, no sign.
+    internal static (int Whole, int Fraction) DecimalDigits(int characters) =>
+        (characters / 2, characters - 1 - (characters / 2));
+
     private string Write()
     {
         var rootAlternatives = new List<string>();
@@ -464,9 +468,7 @@ internal sealed class GrammarBuilder(
 
     private string Decimal(bool negative, int maximumCharacters, string rulePrefix)
     {
-        var availableDigits = maximumCharacters - (negative ? 2 : 1);
-        var wholeDigits = (availableDigits + 1) / 2;
-        var fractionDigits = availableDigits - wholeDigits;
+        var (wholeDigits, fractionDigits) = DecimalDigits(maximumCharacters - (negative ? 1 : 0));
         var prefix = negative ? $"{Terminal("-")} " : string.Empty;
         var whole = UnsignedInteger(wholeDigits, withLargest: false, $"{rulePrefix}-whole");
         return $"{prefix}( {whole} ) "

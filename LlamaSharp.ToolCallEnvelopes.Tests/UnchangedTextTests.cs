@@ -3,8 +3,9 @@ using System.Text;
 
 namespace LlamaSharp.ToolCallEnvelopes.Tests;
 
-// What version 0.2.6 writes for a schema without null, plain ASCII names and values. Compiled
-// grammars and saved plans are told apart by these, so they stay byte for byte.
+// What version 0.2.6 writes for a schema without null, plain ASCII names and values, with the
+// fingerprint and the cache key of 0.2.8. Saved plans are told apart by these, so they stay
+// byte for byte.
 [TestFixture]
 public sealed class UnchangedTextTests
 {
@@ -80,7 +81,7 @@ public sealed class UnchangedTextTests
     // The text the catalog fingerprint is the SHA-256 of.
     private const string Catalog =
         """
-        {"allow_refusal":false,"max_calls_per_turn":1,"limits":{"MaxCatalogPromptCharacters":4096,"MaxDiagnosticPreviewCharacters":512,"MaxEnumTextCharacters":4096,"MaxEnumValues":64,"MaxEnvelopeCharacters":65536,"MaxFinalTextCharacters":8192,"MaxGeneratedArrayItems":32,"MaxGeneratedNumberCharacters":128,"MaxGeneratedStringCharacters":2048,"MaxParameterDescriptionCharacters":512,"MaxPropertiesPerObject":32,"MaxRefusalCharacters":1024,"MaxSchemaDepth":8,"MaxSchemaRules":256,"MaxToolDescriptionCharacters":512,"MaxToolResultCharacters":32768,"MaxToolSchemaCharacters":32768,"MaxTools":16},"tools":[{"name":"t","description":"Does one thing.","parameters":{"additionalProperties":false,"properties":{"at":{"additionalProperties":false,"properties":{"on":{"type":"null"}},"required":["on"],"type":"object"},"city":{"description":"Where.","maxLength":1,"type":"string"},"fixed":{"const":"ok","type":"string"},"flag":{"type":"boolean"},"tags":{"items":{"type":"boolean"},"maxItems":2,"type":"array"},"unit":{"enum":["c","f"],"type":"string"}},"required":["city","unit","fixed","tags","at"],"type":"object"}}]}
+        {"allow_refusal":false,"max_calls_per_turn":1,"limits":{"MaxCatalogPromptCharacters":4096,"MaxDiagnosticPreviewCharacters":512,"MaxEnumTextCharacters":4096,"MaxEnumValues":64,"MaxEnvelopeCharacters":65536,"MaxFinalTextCharacters":8192,"MaxGeneratedArrayItems":32,"MaxGeneratedNumberCharacters":128,"MaxGeneratedStringCharacters":2048,"MaxParameterDescriptionCharacters":512,"MaxPropertiesPerObject":32,"MaxRefusalCharacters":1024,"MaxSchemaDepth":8,"MaxSchemaRules":256,"MaxToolDescriptionCharacters":512,"MaxToolResultCharacters":32768,"MaxToolSchemaCharacters":32768,"MaxTools":16},"tools":[{"name":"t","description":"Does one thing.","parameters":{"type":"object","properties":{"city":{"type":"string","maxLength":1,"description":"Where."},"unit":{"type":"string","enum":["c","f"]},"fixed":{"type":"string","const":"ok"},"flag":{"type":"boolean"},"tags":{"type":"array","items":{"type":"boolean"},"maxItems":2},"at":{"type":"object","properties":{"on":{"type":"null"}},"required":["on"],"additionalProperties":false}},"required":["city","unit","fixed","tags","at"],"additionalProperties":false}}]}
         """;
 
     [Test]
@@ -90,11 +91,10 @@ public sealed class UnchangedTextTests
 
         var turn = plan.CreateTurn("Policy.", [ToolMessage.User("Go.")], ToolChoice.Required);
 
-        var fingerprint = Hash(Catalog);
         turn.Prompt[0].Content.Should().Be(Unix(SystemMessage));
         turn.Grammar.Should().Be(Unix(Grammar));
-        plan.Metrics.CatalogFingerprint.Should().Be(fingerprint);
-        turn.GrammarCacheKey.Should().Be(Hash($"{fingerprint}|Required"));
+        plan.Metrics.CatalogFingerprint.Should().Be(Hash(Catalog));
+        turn.GrammarCacheKey.Should().Be(Hash(Unix(Grammar)));
     }
 
     private static string Hash(string text) =>

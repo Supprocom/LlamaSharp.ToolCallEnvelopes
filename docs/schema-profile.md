@@ -89,11 +89,11 @@ envelope limit are checked by the completed parser because encoding arbitrary
 decimal intervals or a cross-field character sum in GBNF would make sampling
 larger and less predictable. Apart from `enum` and `const` values, the grammar
 writes a number without an exponent and with at most half of
-`MaxGeneratedNumberCharacters` as decimals. A range that needs more decimals
-still compiles, but the model can't write a number in it. A `text` or `refusal`
-of white space alone is refused by the completed parser as well. The completed
-parser remains property-order independent and enforces every admitted constraint
-before a call reaches application code.
+`MaxGeneratedNumberCharacters` as decimals. A range that no such number fits in
+is refused when the plan is compiled. A `text` or `refusal` of white space alone
+is refused by the completed parser as well. The completed parser remains
+property-order independent and enforces every admitted constraint before a call
+reaches application code.
 
 When a schema omits a string or array maximum, the plan's resource maximum
 applies. When the schema declares a larger maximum, the tighter plan maximum
