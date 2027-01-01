@@ -34,6 +34,16 @@ public sealed partial class RepositoryDocumentationTests
         }
     }
 
+    // The package shows README.md on nuget.org, where a link without an address leads nowhere.
+    [Test]
+    public void EveryLinkInTheReadme_IsAFullAddress()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "README.md"));
+
+        MarkdownLink().Matches(text).Select(match => match.Groups["target"].Value)
+            .Should().NotBeEmpty().And.OnlyContain(target => target.StartsWith("https://"));
+    }
+
     [Test]
     public void EveryRelativeDocumentationLink_ResolvesToARealRepositoryFile()
     {
