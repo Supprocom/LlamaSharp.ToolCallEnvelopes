@@ -3,64 +3,22 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class SchemaLiteralContractTests
 {
-    public static IEnumerable<TestCaseData> InvalidUnicodeLiterals
-    {
-        get
-        {
-            foreach (var keyword in new[] { "enum", "const" })
-                foreach (var escapedCodeUnit in new[] { "\\uD800", "\\uDC00" })
-                {
-                    yield return new TestCaseData(keyword, escapedCodeUnit)
-                        .SetName($"Rejects_{keyword}_{escapedCodeUnit[2..]}");
-                }
-        }
-    }
-
-    public static IEnumerable<TestCaseData> CanonicalNumericLiterals
-    {
-        get
-        {
-            foreach (var keyword in new[] { "enum", "const" })
-            {
-                yield return Numeric(keyword, "integer", "10000", "1E4");
-                yield return Numeric(keyword, "integer", "-10000", "-1E4");
-                yield return Numeric(keyword, "number", "0.0001", "1E-4");
-            }
-        }
-    }
-
-    public static IEnumerable<TestCaseData> UnrepresentableNumericLiterals
-    {
-        get
-        {
-            foreach (var keyword in new[] { "enum", "const" })
-                foreach (var type in new[] { "integer", "number" })
-                {
-                    yield return new TestCaseData(keyword, type)
-                        .SetName($"Rejects_unrepresentable_{type}_{keyword}");
-                }
-        }
-    }
-
-    [TestCaseSource(nameof(InvalidUnicodeLiterals))]
+    [Test]
     public void Compile_RejectsUnpairedSurrogatesInEveryStringLiteralConstraint(
-        string keyword,
-        string escapedCodeUnit)
+        [Values("enum", "const")] string keyword,
+        [Values("\\uD800", "\\uDC00")] string escapedCodeUnit)
     {
         var constraint = keyword == "enum"
             ? $"\"enum\":[\"{escapedCodeUnit}\"]"
             : $"\"const\":\"{escapedCodeUnit}\"";
         var schema = Closed($"\"value\":{{\"type\":\"string\",{constraint}}}");
 
-        Action compile = () => TestCatalog.Plan(
-            tools: [ToolDefinition.Parse("unicode", "Checks Unicode literals.", schema)]);
-
-        var exception = compile.Should().Throw<ToolEnvelopePlanException>().Which;
+        var diagnostics = TestCatalog.DiagnosticsFor(schema);
         var expectedPointer = keyword == "enum"
             ? "/properties/value/enum/0"
             : "/properties/value/const";
         var expectedCodeUnit = escapedCodeUnit[2..];
-        exception.Diagnostics.Should().Contain(diagnostic =>
+        diagnostics.Should().Contain(diagnostic =>
             diagnostic.Code == ToolEnvelopePlanDiagnosticCode.InvalidConstraint
             && diagnostic.JsonPointer == expectedPointer
             && diagnostic.Message.Contains("valid Unicode scalar sequence", StringComparison.Ordinal)
@@ -69,7 +27,12 @@ public sealed class SchemaLiteralContractTests
                 StringComparison.OrdinalIgnoreCase));
     }
 
-    [TestCaseSource(nameof(CanonicalNumericLiterals))]
+    [TestCase("enum", "integer", "10000", "1E4")]
+    [TestCase("enum", "integer", "-10000", "-1E4")]
+    [TestCase("enum", "number", "0.0001", "1E-4")]
+    [TestCase("const", "integer", "10000", "1E4")]
+    [TestCase("const", "integer", "-10000", "-1E4")]
+    [TestCase("const", "number", "0.0001", "1E-4")]
     public void Compile_NormalizesEveryNumericLiteralToItsShortestExactJson(
         string keyword,
         string type,
@@ -84,19 +47,16 @@ public sealed class SchemaLiteralContractTests
 
         turn.Grammar.Should().Contain(canonical).And.NotContain(declared);
         turn.Prompt[0].Content.Should().Contain(canonical).And.NotContain(declared);
-        turn.Parse(TestCatalog.ToolRequest("literal", $"{{\"value\":{canonical}}}"))
+        turn.Parse(TestCatalog.ToolRequest("t", $"{{\"value\":{canonical}}}"))
             .Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
-        turn.TryParse(
-            TestCatalog.ToolRequest("literal", $"{{\"value\":{declared}}}"),
-            out _,
-            out var error).Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
+        turn.ErrorFor(TestCatalog.ToolRequest("t", $"{{\"value\":{declared}}}")).Code
+            .Should().Be(ToolEnvelopeErrorCode.SchemaViolation);
     }
 
-    [TestCaseSource(nameof(UnrepresentableNumericLiterals))]
+    [Test]
     public void Compile_RejectsNumericLiteralWhenNoExactRepresentationFitsTheLimit(
-        string keyword,
-        string type)
+        [Values("enum", "const")] string keyword,
+        [Values("integer", "number")] string type)
     {
         var constraint = keyword == "enum"
             ? "\"enum\":[12345]"
@@ -143,29 +103,19 @@ public sealed class SchemaLiteralContractTests
         var turn = Turn(schema, maximumNumberCharacters: 4);
 
         turn.Grammar.Should().Contain("\"1234\"").And.Contain("\"2\"");
-        turn.Parse(TestCatalog.ToolRequest("literal", "{\"value\":1234}"))
+        turn.Parse(TestCatalog.ToolRequest("t", "{\"value\":1234}"))
             .Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
     }
 
     private static ToolEnvelopeTurn Turn(string schema, int maximumNumberCharacters) =>
         TestCatalog.Turn(
             ToolChoice.Required,
-            tools: [ToolDefinition.Parse("literal", "Checks literal constraints.", schema)],
+            tools: [TestCatalog.Tool(schema)],
             limits: ToolEnvelopeLimits.Constrained with
             {
                 MaxGeneratedNumberCharacters = maximumNumberCharacters,
             });
 
     private static string Closed(string properties, bool required = false) =>
-        $"{{\"type\":\"object\",\"properties\":{{{properties}}}"
-        + (required ? ",\"required\":[\"value\"]" : string.Empty)
-        + ",\"additionalProperties\":false}";
-
-    private static TestCaseData Numeric(
-        string keyword,
-        string type,
-        string declared,
-        string canonical) =>
-        new TestCaseData(keyword, type, declared, canonical)
-            .SetName($"Normalizes_{type}_{keyword}_{declared.Replace('-', 'n').Replace('.', '_')}");
+        TestCatalog.Closed(properties, required ? ",\"required\":[\"value\"]" : "");
 }
