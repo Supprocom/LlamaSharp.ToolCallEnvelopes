@@ -85,7 +85,7 @@ public sealed class DeepSchemaTests
     private static string Repeat(string text, int count) =>
         string.Concat(Enumerable.Repeat(text, count));
 
-    private static void OnThread(int stackBytes, Action run)
+    internal static void OnThread(int stackBytes, Action run)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(

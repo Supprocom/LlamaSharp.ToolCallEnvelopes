@@ -38,14 +38,6 @@ public sealed class DiagnosticVolumeTests
             diagnostic.Message.Contains("More problems were found"));
     }
 
-    private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(string properties)
-    {
-        var tool = ToolDefinition.Parse(
-            "wide",
-            "Holds invalid properties.",
-            "{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{"
-            + properties + "}}");
-        Action compile = () => TestCatalog.Plan(tools: [tool]);
-        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
-    }
+    private static IReadOnlyList<ToolEnvelopePlanDiagnostic> Diagnostics(string properties) =>
+        TestCatalog.DiagnosticsFor(TestCatalog.Closed(properties));
 }
