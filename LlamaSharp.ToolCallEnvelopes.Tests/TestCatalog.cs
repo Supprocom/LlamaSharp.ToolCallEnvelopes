@@ -101,4 +101,44 @@ internal static class TestCatalog
 
     internal static string ToolRequest(string name, string arguments) =>
         $$"""{"tool_calls":[{"name":{{JsonSerializer.Serialize(name)}},"arguments":{{arguments}}}]}""";
+
+    // A valid call of the weather tool.
+    internal static string WeatherRequest(string city = "Zagreb") => ToolRequest(
+        "get_weather", $$"""{"city":{{JsonSerializer.Serialize(city)}},"unit":"celsius"}""");
+
+    // A closed object schema with these properties, written as JSON members.
+    internal static string Closed(string properties, string extra = "") =>
+        $$"""{"type":"object","properties":{{{properties}}}{{extra}},"additionalProperties":false}""";
+
+    internal static ToolDefinition Tool(string schema) => ToolDefinition.Parse("t", "Test.", schema);
+
+    // A tool "t" whose one property "v" has the given schema.
+    internal static ToolDefinition ValueTool(string valueSchema, bool required = true) =>
+        Tool(Closed($"\"v\":{valueSchema}", required ? ",\"required\":[\"v\"]" : ""));
+
+    internal static ToolEnvelopeTurn ValueTurn(
+        string valueSchema,
+        ToolEnvelopeLimits? limits = null,
+        bool required = true) =>
+        Turn(ToolChoice.Required, tools: [ValueTool(valueSchema, required)], limits: limits);
+
+    internal static string ValueRequest(string value) => ToolRequest("t", $"{{\"v\":{value}}}");
+
+    internal static bool AcceptsValue(this ToolEnvelopeTurn turn, string value) =>
+        turn.TryParse(ValueRequest(value), out _, out _);
+
+    internal static ToolEnvelopeError ErrorFor(this ToolEnvelopeTurn turn, string output)
+    {
+        turn.TryParse(output, out var outcome, out var error).Should().BeFalse(output);
+        outcome.Should().BeNull();
+        return error!;
+    }
+
+    internal static IReadOnlyList<ToolEnvelopePlanDiagnostic> DiagnosticsFor(
+        string schema,
+        ToolEnvelopeLimits? limits = null)
+    {
+        var compile = () => Plan(limits: limits, tools: [Tool(schema)]);
+        return compile.Should().Throw<ToolEnvelopePlanException>().Which.Diagnostics;
+    }
 }
