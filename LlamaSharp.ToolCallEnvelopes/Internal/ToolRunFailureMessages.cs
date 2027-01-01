@@ -7,10 +7,11 @@ internal static class ToolRunFailureMessages
         int attempts,
         ToolEnvelopeError error) =>
         $"The model response remained invalid after {attempts} generation attempt(s) at "
-        + $"{position}. The last rejection was {error.Code} at {DisplayPointer(error.JsonPointer)}: {error.Message} The managed "
-        + "runner already supplied a bounded repair prompt and did not dispatch any call from "
-        + "the rejected response. Verify that the executor applies ToolEnvelopeTurn.Grammar "
-        + "with root rule 'root'; then change the model, add bounded backpressure, or increase "
+        + $"{position}. The last rejection was {error.Code} at "
+        + $"{DisplayPointer(error.JsonPointer)}: {error.Message} The managed runner already "
+        + "supplied a bounded repair prompt and did not dispatch any call from the rejected "
+        + "response. Verify that the executor applies ToolEnvelopeTurn.Grammar with root rule "
+        + "'root'; then change the model, add bounded backpressure, or increase "
         + "MaxAttemptsPerTurn only when the host can afford another inference.";
 
     internal static string Inference(RunPosition position, string exception) =>
