@@ -62,7 +62,7 @@ internal static class ToolEnvelopePlanCompiler
         }
 
         var fingerprint = CanonicalJson.ComputeCatalogFingerprint(readOnlyTools, options);
-        var variants = CompileVariants(readOnlyCompiled, options, fingerprint);
+        var variants = CompileVariants(readOnlyCompiled, options);
         var metrics = new ToolEnvelopePlanMetrics(
             fingerprint,
             readOnlyTools.Count,
@@ -152,8 +152,7 @@ internal static class ToolEnvelopePlanCompiler
 
     private static IReadOnlyDictionary<ToolChoice, CompiledTurnVariant> CompileVariants(
         IReadOnlyList<CompiledTool> tools,
-        ToolEnvelopePlanOptions options,
-        string fingerprint)
+        ToolEnvelopePlanOptions options)
     {
         var choices = new List<ToolChoice> { ToolChoice.Auto, ToolChoice.None };
         if (tools.Count > 0)
@@ -177,8 +176,7 @@ internal static class ToolEnvelopePlanCompiler
             };
             var readOnlySelected = Array.AsReadOnly(selected);
             var grammar = GrammarBuilder.Build(choice, tools, options);
-            var cacheKey = Convert.ToHexString(SHA256.HashData(
-                Encoding.UTF8.GetBytes($"{fingerprint}|{choice}")));
+            var cacheKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(grammar)));
             variants.Add(choice, new CompiledTurnVariant(
                 choice,
                 readOnlySelected,

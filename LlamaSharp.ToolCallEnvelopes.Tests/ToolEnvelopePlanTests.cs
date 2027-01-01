@@ -30,6 +30,32 @@ public sealed class ToolEnvelopePlanTests
     }
 
     [Test]
+    public void PlansThatDifferOnlyInPropertyOrder_HaveTheirOwnGrammarKeyAndFingerprint()
+    {
+        var first = Plan("a", "b");
+        var same = Plan("a", "b");
+        var swapped = Plan("b", "a");
+
+        Turn(same).GrammarCacheKey.Should().Be(Turn(first).GrammarCacheKey);
+        same.Metrics.CatalogFingerprint.Should().Be(first.Metrics.CatalogFingerprint);
+        Turn(swapped).Grammar.Should().NotBe(Turn(first).Grammar);
+        Turn(swapped).GrammarCacheKey.Should().NotBe(Turn(first).GrammarCacheKey);
+        swapped.Metrics.CatalogFingerprint.Should().NotBe(first.Metrics.CatalogFingerprint);
+
+        static ToolEnvelopeTurn Turn(ToolEnvelopePlan plan) =>
+            plan.CreateTurn("Policy.", [ToolMessage.User("Go.")]);
+
+        static ToolEnvelopePlan Plan(string one, string other) => TestCatalog.Plan(tools:
+        [
+            ToolDefinition.Parse(
+                "t",
+                "Test.",
+                "{\"type\":\"object\",\"properties\":{\"" + one + "\":{\"type\":\"boolean\"},\""
+                + other + "\":{\"type\":\"boolean\"}},\"additionalProperties\":false}"),
+        ]);
+    }
+
+    [Test]
     public void Compile_FingerprintChangesWithSchemaOrPolicy()
     {
         var baseline = TestCatalog.Plan();

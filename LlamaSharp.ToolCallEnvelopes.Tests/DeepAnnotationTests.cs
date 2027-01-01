@@ -60,7 +60,8 @@ public sealed class DeepAnnotationTests
         plan.Metrics.ToolCount.Should().Be(1);
     }
 
-    // Pins the canonical bytes: unsorted names, a repeated name, Unicode and empty containers.
+    // Pins the bytes of the schema as written: unsorted names, a repeated name, Unicode
+    // and empty containers.
     [Test]
     public void Fingerprint_OfAnAnnotatedSchemaIsUnchanged()
     {
@@ -78,7 +79,7 @@ public sealed class DeepAnnotationTests
             """);
 
         TestCatalog.Plan(tools: [tool]).Metrics.CatalogFingerprint.Should().Be(
-            "B67B8C33ABAF57D61E485F9AB7CF3829F60DB541635586E1401B6707B0517F1C");
+            "A8FC691FBE48DE79A538410579E24B21370B4D635836DD42C25F11A7A0B609BB");
     }
 
     private static ToolEnvelopePlan Compile(int levels)
