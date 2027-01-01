@@ -95,16 +95,24 @@ public sealed class ToolEnvelopeStreamReaderTests
         reader.Complete().Should().BeOfType<ToolEnvelopeOutcome.ToolRequest>();
     }
 
-    [TestCase("{\"tool _calls\":[{\"name\":\"get_weather\",\"arguments\":{}}]}")]
-    [TestCase("{\"tool_calls\":[{\"na me\":\"get_weather\",\"arguments\":{}}]}")]
-    [TestCase("{\"tool_calls\":[{\"name\":\"get_weather\",\"arguments \":{}}]}")]
-    public void ASpaceInsideAPropertyName_ShowsNoArgumentsAndIsRefused(string raw)
+    [TestCase("tool _calls", "name", "get_weather", "arguments", ToolEnvelopeErrorCode.UnknownProperty)]
+    [TestCase("tool_calls", "na me", "get_weather", "arguments", ToolEnvelopeErrorCode.UnknownProperty)]
+    [TestCase("tool_calls", "name", "get_weather", "arguments ", ToolEnvelopeErrorCode.UnknownProperty)]
+    [TestCase("tool_calls", "name", "get_weather\t", "arguments", ToolEnvelopeErrorCode.MalformedJson)]
+    [TestCase("tool_calls", "name", "get_\nweather", "arguments", ToolEnvelopeErrorCode.MalformedJson)]
+    public void WhiteSpaceThatBreaksAName_ShowsNoArgumentsAndIsRefused(
+        string calls,
+        string name,
+        string tool,
+        string arguments,
+        ToolEnvelopeErrorCode expected)
     {
         var reader = TestCatalog.Turn(ToolChoice.Required).CreateStreamReader();
 
-        reader.Feed(raw).Should().BeEmpty();
+        reader.Feed($"{{\"{calls}\":[{{\"{name}\":\"{tool}\",\"{arguments}\":{{}}}}]}}")
+            .Should().BeEmpty();
         reader.TryComplete(out _, out var error).Should().BeFalse();
-        error!.Code.Should().Be(ToolEnvelopeErrorCode.UnknownProperty);
+        error!.Code.Should().Be(expected);
     }
 
     [Test]
