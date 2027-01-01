@@ -13,6 +13,9 @@ internal sealed class ManagedRunProbe(ILlamaSharpToolExecutor executor)
     internal ToolRunOptions Options { get; init; } = new();
     internal CancellationToken Cancellation { get; init; }
 
+    // False for a run without an observer, which then records no events.
+    internal bool Observes { get; init; } = true;
+
     internal List<ToolRunEvent> Events { get; } = [];
     internal List<ToolCall> Dispatched { get; } = [];
 
@@ -26,15 +29,14 @@ internal sealed class ManagedRunProbe(ILlamaSharpToolExecutor executor)
             Dispatched.Add(call);
             return Dispatch(call, token);
         },
-        Options with
-        {
-            Observer = (update, token) =>
-            {
-                Events.Add(update);
-                return Options.Observer?.Invoke(update, token) ?? ValueTask.CompletedTask;
-            },
-        },
+        Options with { Observer = Observes ? RecordAsync : null },
         Cancellation);
+
+    private ValueTask RecordAsync(ToolRunEvent update, CancellationToken token)
+    {
+        Events.Add(update);
+        return Options.Observer?.Invoke(update, token) ?? ValueTask.CompletedTask;
+    }
 
     internal async Task<ToolRunResult.Completed> CompleteAsync() =>
         (await RunAsync()).Should().BeOfType<ToolRunResult.Completed>().Which;

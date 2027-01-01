@@ -158,7 +158,11 @@ public sealed class CallerCancellationMatrixTests
             cancellation.Cancel();
             throw thrown;
         });
-        var probe = new ManagedRunProbe(executor) { Cancellation = cancellation.Token };
+        var probe = new ManagedRunProbe(executor)
+        {
+            Observes = false,
+            Cancellation = cancellation.Token,
+        };
 
         await ShouldBeCancelledWith(probe.RunAsync, cancellation.Token, thrown);
         executor.CallCount.Should().Be(1);

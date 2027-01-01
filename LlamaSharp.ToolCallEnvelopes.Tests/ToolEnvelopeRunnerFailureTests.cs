@@ -281,6 +281,7 @@ public sealed class ToolEnvelopeRunnerFailureTests
         var probe = new ManagedRunProbe(
             new QueueExecutor((_, token) => AsyncSequences.WaitForCancellation(token)))
         {
+            Observes = false,
             Cancellation = cancellation.Token,
         };
 
@@ -300,6 +301,7 @@ public sealed class ToolEnvelopeRunnerFailureTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 return "never";
             },
+            Observes = false,
             Cancellation = cancellation.Token,
         };
 
@@ -342,6 +344,7 @@ public sealed class ToolEnvelopeRunnerFailureTests
         {
             Plan = plan ?? TestCatalog.Plan(),
             Options = new() { MaxAttemptsPerTurn = 1 },
+            Observes = false,
         };
 
     private static ToolEnvelopePlan ShortEnvelopePlan() => TestCatalog.Plan(
