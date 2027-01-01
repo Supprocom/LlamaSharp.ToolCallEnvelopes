@@ -4,7 +4,11 @@ The package accepts one bounded JSON Schema profile for tool arguments. Plan
 compilation either represents the schema and validates it end to end or rejects
 it with `ToolEnvelopePlanException`. There is no permissive object substitute.
 
-Every node declares exactly one string-valued `type`. The accepted types are
+Every node declares one `type`, or a list of one type and `"null"`, such as
+`["integer", "null"]`, when the value may be null. An enum of texts, or of
+texts and null, may leave `type` out. A `$ref` node has no `type`: it holds
+only the reference and annotations such as `description`. The arguments object
+itself can't be null. The accepted types are
 `object`, `array`, `string`, `integer`, `number`, `boolean`, and `null`.
 Objects use `properties`, optional `required`, and
 `additionalProperties: false`. Arrays use one `items` schema with optional
@@ -12,6 +16,12 @@ Objects use `properties`, optional `required`, and
 Numbers use inclusive `minimum` and `maximum`. Primitive nodes may use `enum`
 and `const`. Acyclic local `$ref` values use JSON Pointer syntax beginning with
 `#/`.
+
+If a parameter is left out, its property isn't in the arguments. If the model
+writes null, the property is there and holds null. If your schema allows null,
+your code has to expect it. A small model doesn't always write null when the
+user left a value out: it may invent one, or write the text "null". Ask the
+user when the value matters.
 
 The root may use the standard 2020-12 `$schema` declaration shown below. Other
 dialects, nested dialect declarations, `$id`, and `$anchor` are rejected
