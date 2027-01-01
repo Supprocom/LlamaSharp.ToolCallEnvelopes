@@ -31,8 +31,7 @@ internal sealed class ManagedToolRun(
                 var turn = turnIndex == 0
                     ? firstTurn
                     : plan.CreateTurn(systemPrompt, _history, _choice);
-                var accepted = await GenerateValidOutcomeAsync(turnIndex, turn)
-                    .ConfigureAwait(false);
+                var accepted = await GenerateValidOutcomeAsync(turnIndex, turn).ConfigureAwait(false);
                 lastPosition = accepted.Position;
 
                 if (accepted.Outcome is ToolEnvelopeOutcome.Final final)
@@ -57,9 +56,7 @@ internal sealed class ManagedToolRun(
         }
     }
 
-    private async Task<TurnResult> GenerateValidOutcomeAsync(
-        int turnIndex,
-        ToolEnvelopeTurn turn)
+    private async Task<TurnResult> GenerateValidOutcomeAsync(int turnIndex, ToolEnvelopeTurn turn)
     {
         for (var attemptIndex = 0; ; attemptIndex++)
         {
@@ -67,16 +64,14 @@ internal sealed class ManagedToolRun(
             var attempt = await InferAttemptAsync(turn, position).ConfigureAwait(false);
             if (attempt is AttemptResult.Accepted accepted)
             {
-                await ObserveAsync(new ToolRunEvent.AttemptAccepted(
-                    position,
-                    accepted.Outcome)).ConfigureAwait(false);
+                await ObserveAsync(new ToolRunEvent.AttemptAccepted(position, accepted.Outcome))
+                    .ConfigureAwait(false);
                 return new TurnResult(accepted.Outcome, position);
             }
 
             var rejected = (AttemptResult.Rejected)attempt;
-            await ObserveAsync(new ToolRunEvent.AttemptRejected(
-                position,
-                rejected.Error)).ConfigureAwait(false);
+            await ObserveAsync(new ToolRunEvent.AttemptRejected(position, rejected.Error))
+                .ConfigureAwait(false);
             if (attemptIndex + 1 >= options.MaxAttemptsPerTurn)
             {
                 throw Fail(
@@ -98,9 +93,7 @@ internal sealed class ManagedToolRun(
         }
     }
 
-    private async Task<AttemptResult> InferAttemptAsync(
-        ToolEnvelopeTurn turn,
-        RunPosition position)
+    private async Task<AttemptResult> InferAttemptAsync(ToolEnvelopeTurn turn, RunPosition position)
     {
         await ObserveAsync(new ToolRunEvent.AttemptStarted(position, turn.Choice))
             .ConfigureAwait(false);
@@ -196,9 +189,7 @@ internal sealed class ManagedToolRun(
         {
             var message = ToolRunFailureMessages.Inference(position, Describe(inferenceException));
             if (readingException is not null && closingException is not null)
-            {
                 message += ToolRunFailureMessages.ClosingAlsoFailed(Describe(closingException));
-            }
 
             throw Fail(
                 ToolRunFailureCode.InferenceFailed,
@@ -227,25 +218,14 @@ internal sealed class ManagedToolRun(
         var failure = stopped.Result.Failure;
         var message = failure.Message;
         if (cancellingException is not null)
-        {
             message += ToolRunFailureMessages.CancellingAlsoFailed(Describe(cancellingException));
-        }
-
         if (closingException is not null)
-        {
             message += ToolRunFailureMessages.ClosingAlsoFailed(Describe(closingException));
-        }
 
-        return Fail(
-            ToolRunFailureCode.ObserverFailed,
-            message,
-            position,
-            exception: failure.Exception);
+        return Fail(ToolRunFailureCode.ObserverFailed, message, position, exception: failure.Exception);
     }
 
-    private async Task DispatchAsync(
-        ToolEnvelopeOutcome.ToolRequest request,
-        RunPosition position)
+    private async Task DispatchAsync(ToolEnvelopeOutcome.ToolRequest request, RunPosition position)
     {
         _history.Add(ToolMessage.AssistantCalls(request.Calls));
 
@@ -299,9 +279,8 @@ internal sealed class ManagedToolRun(
             _executions.Add(execution);
             _history.Add(ToolMessage.ToolResult(call, result));
 
-            await ObserveAsync(new ToolRunEvent.ToolDispatchCompleted(
-                position,
-                execution)).ConfigureAwait(false);
+            await ObserveAsync(new ToolRunEvent.ToolDispatchCompleted(position, execution))
+                .ConfigureAwait(false);
         }
     }
 
@@ -383,12 +362,7 @@ internal sealed class ManagedToolRun(
         Exception? exception = null)
     {
         _clock.Stop();
-        var failure = new ToolRunFailure(
-            code,
-            message,
-            position,
-            envelopeError,
-            exception);
+        var failure = new ToolRunFailure(code, message, position, envelopeError, exception);
         return new RunStopped(new ToolRunResult.Failed(
             failure,
             Snapshot(_executions),
@@ -396,23 +370,15 @@ internal sealed class ManagedToolRun(
             _clock.Elapsed));
     }
 
-    private static ToolRunEvent MapUpdate(
-        ToolEnvelopeStreamUpdate update,
-        RunPosition position) => update switch
+    private static ToolRunEvent MapUpdate(ToolEnvelopeStreamUpdate update, RunPosition position) =>
+        update switch
         {
             ToolEnvelopeStreamUpdate.AssistantTextDelta text =>
-                new ToolRunEvent.AssistantTextDelta(
-                    position,
-                    text.Text),
+                new ToolRunEvent.AssistantTextDelta(position, text.Text),
             ToolEnvelopeStreamUpdate.RefusalDelta refusal =>
-                new ToolRunEvent.RefusalDelta(
-                    position,
-                    refusal.Text),
+                new ToolRunEvent.RefusalDelta(position, refusal.Text),
             ToolEnvelopeStreamUpdate.ToolArgumentsDelta arguments =>
-                new ToolRunEvent.ToolArgumentsDelta(
-                    position,
-                    arguments.CallIndex,
-                    arguments.Json),
+                new ToolRunEvent.ToolArgumentsDelta(position, arguments.CallIndex, arguments.Json),
             _ => throw new InvalidOperationException(
                 $"The stream reader returned unsupported update type '{update.GetType().FullName}'. "
                 + "This indicates a package defect because every public stream update must have a "
