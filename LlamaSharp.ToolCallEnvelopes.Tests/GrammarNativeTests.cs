@@ -5,27 +5,20 @@ namespace LlamaSharp.ToolCallEnvelopes.Tests;
 [TestFixture]
 public sealed class GrammarNativeTests
 {
-    public static IEnumerable<TestCaseData> NativeMatrix
-    {
-        get
+    public static IEnumerable<TestCaseData> NativeMatrix =>
+        from allowRefusal in new[] { false, true }
+        from maxCalls in new[] { 1, 3 }
+        from variant in new (string Name, ToolDefinition[] Tools, ToolChoice Choice)[]
         {
-            foreach (var allowRefusal in new[] { false, true })
-                foreach (var maxCalls in new[] { 1, 3 })
-                {
-                    yield return Case([], ToolChoice.Auto, allowRefusal, maxCalls, "empty-auto");
-                    yield return Case([], ToolChoice.None, allowRefusal, maxCalls, "empty-none");
-                    yield return Case([TestCatalog.Weather()], ToolChoice.Auto, allowRefusal, maxCalls, "one-auto");
-                    yield return Case([TestCatalog.Weather()], ToolChoice.None, allowRefusal, maxCalls, "one-none");
-                    yield return Case([TestCatalog.Weather()], ToolChoice.Required, allowRefusal, maxCalls, "one-required");
-                    yield return Case(
-                        [TestCatalog.Weather(), TestCatalog.Search()],
-                        ToolChoice.Named("search"),
-                        allowRefusal,
-                        maxCalls,
-                        "two-named");
-                }
+            ("empty-auto", [], ToolChoice.Auto),
+            ("empty-none", [], ToolChoice.None),
+            ("one-auto", [TestCatalog.Weather()], ToolChoice.Auto),
+            ("one-none", [TestCatalog.Weather()], ToolChoice.None),
+            ("one-required", [TestCatalog.Weather()], ToolChoice.Required),
+            ("two-named", [TestCatalog.Weather(), TestCatalog.Search()], ToolChoice.Named("search")),
         }
-    }
+        select new TestCaseData(variant.Tools, variant.Choice, allowRefusal, maxCalls)
+            .SetName($"Native_{variant.Name}_refusal_{allowRefusal}_calls_{maxCalls}");
 
     [TestCaseSource(nameof(NativeMatrix))]
     public void EveryLegalChoiceVariant_CreatesTheLlamaSharpAdapterValue(
@@ -109,10 +102,8 @@ public sealed class GrammarNativeTests
 
         objectRule.IndexOf("city", StringComparison.Ordinal)
             .Should().BeLessThan(objectRule.IndexOf("unit", StringComparison.Ordinal));
-        Count(objectRule, "days").Should().Be(1);
-        Count(objectRule, "include_alerts").Should().Be(1);
-        Count(objectRule, "tags").Should().Be(1);
-        Count(objectRule, "coordinates").Should().Be(1);
+        foreach (var name in new[] { "days", "include_alerts", "tags", "coordinates" })
+            objectRule.Split(name).Should().HaveCount(2, "{0} is written once", name);
     }
 
     [Test]
@@ -136,27 +127,5 @@ public sealed class GrammarNativeTests
 
         first.Grammar.Should().Be(second.Grammar);
         first.GrammarCacheKey.Should().Be(second.GrammarCacheKey);
-    }
-
-    private static TestCaseData Case(
-        ToolDefinition[] tools,
-        ToolChoice choice,
-        bool allowRefusal,
-        int maxCalls,
-        string name) =>
-        new TestCaseData(tools, choice, allowRefusal, maxCalls)
-            .SetName($"Native_{name}_refusal_{allowRefusal}_calls_{maxCalls}");
-
-    private static int Count(string text, string value)
-    {
-        var count = 0;
-        var index = 0;
-        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-
-        return count;
     }
 }

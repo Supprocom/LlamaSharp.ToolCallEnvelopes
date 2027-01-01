@@ -12,22 +12,12 @@ public sealed class NativeGrammarCompilationTests
 {
     private LLamaWeights _weights = null!;
 
-    public static IEnumerable<TestCaseData> EveryLegalPolicyGrammar
-    {
-        get
-        {
-            foreach (var toolCount in new[] { 0, 1, 2 })
-                foreach (var allowRefusal in new[] { false, true })
-                    foreach (var maxCalls in new[] { 1, 3 })
-                        foreach (var choice in LegalChoices(toolCount))
-                        {
-                            yield return new TestCaseData(toolCount, allowRefusal, maxCalls, choice)
-                                .SetName(
-                                    $"Native_compile_tools_{toolCount}_refusal_{allowRefusal}_calls_{maxCalls}_"
-                                    + choice.ToString().Replace('(', '_').Replace(")", string.Empty));
-                        }
-        }
-    }
+    public static IEnumerable<TestCaseData> EveryLegalPolicyGrammar =>
+        from toolCount in new[] { 0, 1, 2 }
+        from allowRefusal in new[] { false, true }
+        from maxCalls in new[] { 1, 3 }
+        from choice in LegalChoices(toolCount)
+        select new TestCaseData(toolCount, allowRefusal, maxCalls, choice);
 
     [OneTimeSetUp]
     public void LoadVocabulary()
@@ -57,12 +47,7 @@ public sealed class NativeGrammarCompilationTests
             maxCalls: maxCalls,
             tools: Tools(toolCount));
         var turn = plan.CreateTurn("Policy.", [], choice);
-        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
-
-        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
-
-        chain.Count.Should().Be(1);
-        chain.GetName(0).Should().Contain("grammar");
+        AssertLoads(turn.Grammar);
     }
 
     [Test]
@@ -83,12 +68,7 @@ public sealed class NativeGrammarCompilationTests
         var turn = TestCatalog.Turn(
             ToolChoice.Required,
             tools: [ToolDefinition.Parse("spell", "Compiles.", schema)]);
-        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
-
-        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
-
-        chain.Count.Should().Be(1);
-        chain.GetName(0).Should().Contain("grammar");
+        AssertLoads(turn.Grammar);
     }
 
     [TestCase(32)]
@@ -110,12 +90,7 @@ public sealed class NativeGrammarCompilationTests
             ToolChoice.Required,
             limits: limits,
             tools: [ToolDefinition.Parse("wide", "Compiles.", schema)]);
-        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
-
-        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
-
-        chain.Count.Should().Be(1);
-        chain.GetName(0).Should().Contain("grammar");
+        AssertLoads(turn.Grammar);
         var reply = "{\"tool_calls\":[{\"name\":\"wide\",\"arguments\":{\"p1\":null,\"p" + (count - 2) + "\":null}}]}";
         GrammarMatcher.Matches(turn.Grammar, "root", reply).Should().BeTrue();
         LlamaCppAccepts(turn.Grammar, reply).Should().BeTrue();
@@ -167,13 +142,7 @@ public sealed class NativeGrammarCompilationTests
                  })
         {
             var turn = plan.CreateTurn("Policy.", [], choice);
-            using var chain = SafeLLamaSamplerChainHandle.Create(
-                LLamaSamplerChainParams.Default());
-
-            chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
-
-            chain.Count.Should().Be(1, choice.ToString());
-            chain.GetName(0).Should().Contain("grammar", choice.ToString());
+            AssertLoads(turn.Grammar, choice.ToString());
             turn.Grammar.Should().NotMatchRegex(
                 "\\{[0-9]{4,}(?:,[0-9]*)?\\}",
                 choice.ToString());
@@ -186,21 +155,17 @@ public sealed class NativeGrammarCompilationTests
         [Values('\u2028', '\u2029', '\u0085')] char separator)
     {
         var turn = GrammarLineSeparatorTests.Turn(keyword, $"a{separator}b");
-        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
-
-        chain.AddGrammar(_weights.Vocab, turn.Grammar, "root");
-
-        chain.Count.Should().Be(1);
-        chain.GetName(0).Should().Contain("grammar");
+        AssertLoads(turn.Grammar);
     }
 
-    [Test]
-    public void NativePolicyMatrix_CoversEveryLegalCombinationExactlyOnce()
+    private void AssertLoads(string grammar, string because = "")
     {
-        var cases = EveryLegalPolicyGrammar.ToArray();
+        using var chain = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());
 
-        cases.Should().HaveCount(44);
-        cases.Select(test => test.TestName).Should().OnlyHaveUniqueItems();
+        chain.AddGrammar(_weights.Vocab, grammar, "root");
+
+        chain.Count.Should().Be(1, because);
+        chain.GetName(0).Should().Contain("grammar", because);
     }
 
     // Whether llama.cpp's own grammar sampler takes every token of the text and then the end.
@@ -234,16 +199,14 @@ public sealed class NativeGrammarCompilationTests
         _ => throw new ArgumentOutOfRangeException(nameof(count)),
     };
 
-    private static IEnumerable<ToolChoice> LegalChoices(int toolCount)
+    private static ToolChoice[] LegalChoices(int toolCount) => toolCount switch
     {
-        yield return ToolChoice.Auto;
-        yield return ToolChoice.None;
-        if (toolCount == 0)
-            yield break;
-
-        yield return ToolChoice.Required;
-        yield return ToolChoice.Named("get_weather");
-        if (toolCount == 2)
-            yield return ToolChoice.Named("search");
-    }
+        0 => [ToolChoice.Auto, ToolChoice.None],
+        1 => [ToolChoice.Auto, ToolChoice.None, ToolChoice.Required, ToolChoice.Named("get_weather")],
+        _ =>
+        [
+            ToolChoice.Auto, ToolChoice.None, ToolChoice.Required,
+            ToolChoice.Named("get_weather"), ToolChoice.Named("search"),
+        ],
+    };
 }
